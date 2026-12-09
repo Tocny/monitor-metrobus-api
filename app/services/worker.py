@@ -227,7 +227,13 @@ async def _loop_polling() -> None:
         settings.station_radius_meters,
     )
     while True:
-        await _ciclo_polling(pool)
+        try:
+            await _ciclo_polling(pool)
+        except Exception:
+            # Sin esto, un error fuera del manejo por vehículo (p. ej. que
+            # Postgres se reinicie y pool.acquire() falle) terminaba la tarea
+            # y el worker quedaba detenido sin avisar.
+            logger.exception("Error inesperado en el ciclo de polling")
         await asyncio.sleep(settings.polling_interval_seconds)
 
 async def _loop_frecuencias() -> None:
