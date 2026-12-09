@@ -193,6 +193,10 @@ Un paso se confirma cuando un vehículo transiciona de **fuera** a
 configurable con `STATION_RADIUS_METERS`). El timestamp registrado
 corresponde al GPS del vehículo.
 
+- Si dos estaciones de la ruta quedan dentro del radio, se toma la más cercana.
+- Si el mismo vehículo vuelve a entrar a la misma estación y ruta en menos
+  de 5 minutos, se descarta: suele ser ruido del GPS en el borde del radio.
+
 ## Notas
 
 La API de SONDA devuelve URLs con vigencia de 10

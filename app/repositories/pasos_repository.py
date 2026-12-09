@@ -13,7 +13,8 @@ nunca crezca sin control.
 
 La idea es que no me salga caro alojarla en la nube jaja.
 Además esto es por si en un futuro se expande el comportamiento del proyecto
-en realidad los 10 registros solo son por un historial que podriamos usar para métricas.
+en realidad los 30 registros solo son por un historial que podriamos usar para métricas
+(y para calcular las frecuencias).
 
 Dependencias:
     - asyncpg
@@ -32,14 +33,35 @@ Número máximo de pasos que se conservan por cada combinación de
 automáticamente después de cada inserción.
 """
 
+MINUTOS_MINIMOS_ENTRE_PASOS: int = 5
+"""
+Tiempo mínimo (en minutos) entre dos pasos del MISMO vehículo por la
+MISMA estación y ruta. Un segundo paso dentro de esa ventana se descarta.
+
+En los datos reales aparecen re-entradas a los pocos segundos o minutos,
+causadas por el ruido del GPS en el borde del radio de la estación
+(dentro -> fuera -> dentro). Esas entradas falsas bajan artificialmente
+la frecuencia calculada.
+"""
+
 # Consultas SQL (preparadas)
 
 _SQL_INSERTAR_PASO = """
     INSERT INTO pasos_registrados
         (estacion_id, route_id, vehicle_id, label, detectado_en)
-    VALUES ($1, $2, $3, $4, $5)
+    SELECT $1, $2, $3, $4, $5
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM pasos_registrados
+        WHERE estacion_id = $1
+          AND route_id = $2
+          AND vehicle_id = $3
+          AND detectado_en > $5::timestamptz - make_interval(mins => $6::int)
+    )
 """
-# Inserción de un nuevo paso.
+# Inserción de un nuevo paso, salvo que el mismo vehículo ya tenga un paso
+# en esa estación+ruta dentro de los últimos $6 minutos (re-entrada falsa).
+# La verificación y la inserción van en una sola sentencia.
 
 _SQL_ULTIMO_PASO = """
     SELECT id, estacion_id, route_id, vehicle_id, label, detectado_en
@@ -65,22 +87,18 @@ _SQL_ULTIMOS_PASOS = """
 _SQL_PODAR = """
     DELETE FROM pasos_registrados
     WHERE id IN (
-        SELECT id FROM (
-            SELECT id,
-                   ROW_NUMBER() OVER (
-                       PARTITION BY estacion_id, route_id
-                       ORDER BY detectado_en DESC
-                   ) AS posicion
-            FROM pasos_registrados
-        ) ranked
-        WHERE posicion > $1
+        SELECT id
+        FROM pasos_registrados
+        WHERE estacion_id = $1 AND route_id = $2
+        ORDER BY detectado_en DESC
+        OFFSET $3
     )
 """
-# Elimina los pasos excedentes (los más antiguos) para cada combinación
-# de (estacion_id, route_id), manteniendo solo los `limite` más recientes.
-# Usa ROW_NUMBER() con PARTITION BY para numerar los pasos por grupo,
-# y luego elimina aquellos con número > limite.
-# Esto se ejecuta después de cada inserción para mantener la tabla acotada.
+# Elimina los pasos excedentes (los más antiguos) de UNA combinación
+# (estacion_id, route_id), conservando solo los `limite` más recientes.
+# Se ejecuta después de cada inserción, solo sobre la combinación que
+# acaba de recibir un paso: las demás no cambiaron, así que no hace falta
+# recorrer toda la tabla. Usa el índice ix_pasos_registrados_estacion_ruta_fecha.
 
 
 # Funciones.
@@ -88,13 +106,21 @@ _SQL_PODAR = """
 async def insertar_paso(
     conn: asyncpg.Connection,
     paso: PasoRegistrado,
-) -> None:
+) -> bool:
     """
-    Inserta un nuevo paso en la base de datos y luego ejecuta la poda.
+    Inserta un nuevo paso en la base de datos y luego poda su combinación
+    estación+ruta.
+
+    El paso se descarta si el mismo vehículo ya registró un paso en la
+    misma estación y ruta hace menos de MINUTOS_MINIMOS_ENTRE_PASOS.
 
     Args:
         conn: Conexión activa a PostgreSQL (asyncpg).
         paso: Objeto PasoRegistrado con los datos del paso a insertar.
+
+    Returns:
+        True si el paso se insertó, False si se descartó por ser una
+        re-entrada del mismo vehículo.
 
     Raises:
         asyncpg.exceptions.PostgresError: Si falla la inserción.
@@ -110,16 +136,21 @@ async def insertar_paso(
         ... )
         >>> await insertar_paso(conn, paso)
     """
-    await conn.execute(
+    estado = await conn.execute(
         _SQL_INSERTAR_PASO,
         paso.estacion_id,
         paso.route_id,
         paso.vehicle_id,
         paso.label,
         paso.detectado_en,
+        MINUTOS_MINIMOS_ENTRE_PASOS,
     )
-    # Después de insertar, eliminar los pasos excedentes
-    await podar_pasos(conn)
+    # asyncpg devuelve la etiqueta del comando: "INSERT 0 1" o "INSERT 0 0"
+    insertado = estado.endswith(" 1")
+    if insertado:
+        # Después de insertar, eliminar los pasos excedentes de esa combinación
+        await podar_pasos(conn, paso.estacion_id, paso.route_id)
+    return insertado
 
 
 async def get_ultimo_paso(
@@ -164,7 +195,7 @@ async def get_ultimos_pasos(
         estacion_id: Identificador de la estación (stop_id).
         route_id: Identificador de la ruta.
         limite: Número máximo de pasos a recuperar.
-                Por defecto usa MAX_PASOS_POR_ESTACION_RUTA (10).
+                Por defecto usa MAX_PASOS_POR_ESTACION_RUTA (30).
 
     Returns:
         Lista de objetos PasoRegistrado, ordenados del más reciente al
@@ -181,24 +212,28 @@ async def get_ultimos_pasos(
 
 async def podar_pasos(
     conn: asyncpg.Connection,
+    estacion_id: str,
+    route_id: str,
     limite: int = MAX_PASOS_POR_ESTACION_RUTA,
 ) -> None:
     """
-    Elimina los pasos excedentes para cada combinación de estación+ruta,
+    Elimina los pasos excedentes de una combinación estación+ruta,
     manteniendo solo los `limite` más recientes.
 
-    Esta función se llama automáticamente después de cada inserción.
+    Esta función se llama automáticamente después de cada inserción,
+    solo para la combinación que recibió el paso nuevo.
 
     Args:
         conn: Conexión activa a PostgreSQL.
-        limite: Número máximo de pasos a conservar por cada grupo.
-                Por defecto usa MAX_PASOS_POR_ESTACION_RUTA (10).
+        estacion_id: Estación (stop_id) a podar.
+        route_id: Ruta a podar.
+        limite: Número máximo de pasos a conservar.
+                Por defecto usa MAX_PASOS_POR_ESTACION_RUTA (30).
 
     Raises:
         asyncpg.exceptions.PostgresError: Si falla la eliminación.
 
     Example:
-        # Forzar una poda manual (útil después de cargas masivas)
-        >>> await podar_pasos(conn, 5)  # Dejar solo 5 pasos por grupo
+        >>> await podar_pasos(conn, "fa078a", "19429", 5)  # Dejar solo 5 pasos
     """
-    await conn.execute(_SQL_PODAR, limite)
+    await conn.execute(_SQL_PODAR, estacion_id, route_id, limite)
