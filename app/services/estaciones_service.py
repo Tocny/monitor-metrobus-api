@@ -19,6 +19,7 @@ from app.repositories.estaciones_repository import (
     get_estacion_cercana,
     get_estado_estacion,
 )
+from app.services.eta_service import calcular_proximos
 
 settings = get_settings()
 
@@ -60,8 +61,8 @@ async def obtener_estado_estacion(
     Obtiene el estado completo de una estación.
 
     Esto incluye el nombre de la estación y, para cada ruta que pasa
-    por ella, el último paso registrado y su frecuencia. La información se
-    obtiene en una sola consulta.
+    por ella, el último paso registrado, su frecuencia y el próximo autobús
+    en llegar (ETA, ver eta_service).
 
     La frecuencia solo se muestra si el worker la recalculó en los últimos
     dos ciclos (2 x frecuencia_intervalo_calculo_minutos). Si no, es que en
@@ -87,4 +88,11 @@ async def obtener_estado_estacion(
         ...                 print(f"  {ruta.nombre_corto}: último paso {ruta.ultimo_paso.detectado_en}")
     """
     vigencia_frecuencia = 2 * settings.frecuencia_intervalo_calculo_minutos
-    return await get_estado_estacion(conn, stop_id, vigencia_frecuencia)
+    estado = await get_estado_estacion(conn, stop_id, vigencia_frecuencia)
+    if estado is None:
+        return None
+
+    proximos = await calcular_proximos(conn, stop_id)
+    for ruta in estado.rutas:
+        ruta.proximo = proximos.get(ruta.route_id)
+    return estado

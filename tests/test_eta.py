@@ -187,3 +187,23 @@ def test_un_proximo_por_ruta():
     assert proximos["r002"].vehicle_id == "otra"
     assert elegir_proximos([]) == {}
 
+
+# Endpoint
+
+async def test_estado_de_la_estacion_incluye_el_proximo(client, conn, ruta_de_tres):
+    # A pasó por est001 hace 2 min y va a la mitad del tramo hacia est002
+    # (orden 2 en r001): le faltan 300 - 120 s.
+    await _vehiculo(conn, "A", _entre(EST001, EST002, 0.5)); await _paso(conn, "A", "est001", "2 min")
+
+    resp = await client.get("/estaciones/est002/estado")
+
+    assert resp.status_code == 200
+    rutas = {r["route_id"]: r for r in resp.json()["rutas"]}
+    assert rutas["r001"]["proximo"] == {
+        "vehicle_id": "A",
+        "label": "A",
+        "llega_en_minutos": 3.0,
+        "estaciones_restantes": 1,
+    }
+    # En r002, est002 es la primera estación: nadie viene antes.
+    assert rutas["r002"]["proximo"] is None

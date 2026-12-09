@@ -18,6 +18,8 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from app.entities.eta import ProximoVehiculo
+
 
 # Entidad base: Estación
 
@@ -93,6 +95,8 @@ class RutaConUltimoPaso(BaseModel):
         color: Código de color en formato hexadecimal (ej. "#7A9A01").
         ultimo_paso: Último paso registrado para esta estación y ruta. puede ser None.
         frecuencia_minutos: frecuencia promedio de pasos.
+        proximo: El próximo autobús de esta ruta en llegar y en cuántos
+            minutos (ETA). None si no hay ninguno en camino con datos.
 
     Example:
         >>> ruta = RutaConUltimoPaso(
@@ -108,6 +112,7 @@ class RutaConUltimoPaso(BaseModel):
     color: str | None = None
     ultimo_paso: UltimoPasoResumen | None = None
     frecuencia_minutos: float | None = None
+    proximo: ProximoVehiculo | None = None
 
 
 class EstadoEstacion(BaseModel):

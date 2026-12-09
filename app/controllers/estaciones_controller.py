@@ -80,8 +80,8 @@ async def estado_estacion(
     Obtiene el estado completo de una estación.
 
     Devuelve el nombre de la estación y, para cada ruta que pasa por ella,
-    el último paso registrado (vehículo, etiqueta y timestamp). La consulta
-    se realiza en una sola operación.
+    el último paso registrado (vehículo, etiqueta y timestamp), la
+    frecuencia y el próximo autobús en llegar con su ETA.
 
     Este endpoint es clave para la vista de detalle de una estación.
     
@@ -111,6 +111,13 @@ async def estado_estacion(
                         "vehicle_id": "69379",
                         "label": "1203",
                         "detectado_en": "2026-07-18T14:23:45Z"
+                    },
+                    "frecuencia_minutos": 6.5,
+                    "proximo": {
+                        "vehicle_id": "69402",
+                        "label": "1188",
+                        "llega_en_minutos": 4.5,
+                        "estaciones_restantes": 3
                     }
                 },
                 ...
