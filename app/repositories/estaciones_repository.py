@@ -85,7 +85,9 @@ _SQL_ESTADO_ESTACION = """
         LIMIT 1
     ) p ON true
     LEFT JOIN frecuencias f
-        ON f.estacion_id = $1 AND f.route_id = re.route_id
+        ON f.estacion_id = $1
+       AND f.route_id = re.route_id
+       AND f.calculado_en > NOW() - make_interval(mins => $2::int)
     WHERE e.stop_id = $1
     ORDER BY r.nombre_corto, r.route_id
 """
@@ -109,7 +111,11 @@ _SQL_ESTADO_ESTACION = """
 #      - LEFT JOIN asegura que aunque no haya pasos, la ruta aparezca
 #        con p.vehicle_id = NULL.
 #   5. WHERE e.stop_id = $1 : filtramos la estación.
-#   6. Left Join con la tabla de frecuencias .
+#   6. Left Join con la tabla de frecuencias, solo si se recalculó en los
+#      últimos $2 minutos. El worker de frecuencias únicamente actualiza
+#      las combinaciones que tuvieron pasos en su ventana de análisis; las
+#      demás conservan su último valor (p. ej. el de la hora pico) y sin
+#      este filtro se mostrarían como si fueran actuales.
 #   7. ORDER BY r.nombre_corto, r.route_id : ordenamos las rutas
 #      por nombre corto.
 # 
@@ -174,10 +180,11 @@ async def get_estacion_cercana(
 async def get_estado_estacion(
     conn: asyncpg.Connection,
     stop_id: str,
+    vigencia_frecuencia_minutos: int,
 ) -> EstadoEstacion | None:
     """
     Obtiene el estado completo de una estación: su nombre y, para cada ruta
-    que pasa por ella, el último paso registrado (si existe).
+    que pasa por ella, el último paso registrado (si existe) y su frecuencia.
 
     La consulta usa un LATERAL JOIN para obtener el último paso de cada ruta
     en una sola consulta, evitando hacer una consulta separada por cada ruta.
@@ -185,6 +192,9 @@ async def get_estado_estacion(
     Args:
         conn: Conexión activa a PostgreSQL.
         stop_id: Identificador de la estación ("fa078a").
+        vigencia_frecuencia_minutos: Antigüedad máxima de una frecuencia
+            calculada para mostrarla. Si es más vieja, frecuencia_minutos
+            se devuelve como None.
 
     Returns:
         Objeto EstadoEstacion con el nombre de la estación y la lista de rutas
@@ -198,7 +208,7 @@ async def get_estado_estacion(
         >>> for ruta in estado.rutas:
         ...     print(ruta.nombre_corto, ruta.ultimo_paso.detectado_en if ruta.ultimo_paso else "sin datos")
     """
-    filas = await conn.fetch(_SQL_ESTADO_ESTACION, stop_id)
+    filas = await conn.fetch(_SQL_ESTADO_ESTACION, stop_id, vigencia_frecuencia_minutos)
     if not filas:
         return None
 
