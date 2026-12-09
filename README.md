@@ -79,6 +79,10 @@ GET /estaciones/{stop_id}/estado
 ```
 Todas las rutas que pasan por una estación y el último paso registrado
 de cada una. Es el endpoint principal para el que se creó el proyecto.
+
+Cada ruta incluye `frecuencia_minutos`: el intervalo promedio entre
+autobuses en los últimos 30 minutos. Es `null` si en ese lapso no hubo
+pasos suficientes para calcularlo (por ejemplo, de noche).
 ```
 http://localhost:8000/estaciones/319cb7/estado
 
@@ -160,7 +164,11 @@ FeatureCollection de LineStrings (trazos de línea para dibujar el mapa.)
 ```
 GET /health 
 ```
-Estado de la app (status, app, ambiente, conexión a la db).
+Estado de la app (status, app, ambiente, conexión a la db y estado del
+worker de polling). `status` es `"degraded"` si la base de datos no
+responde o si el worker lleva más de 3 ciclos sin procesar el feed
+(por ejemplo, porque SONDA rechaza el login). En `worker` se reporta el
+último ciclo exitoso, cuántos vehículos traía el feed y cuánto tardó.
 
 
 ## Requisitos
@@ -194,6 +202,10 @@ Un paso se confirma cuando un vehículo transiciona de **fuera** a
 configurable con `STATION_RADIUS_METERS`). El timestamp registrado
 corresponde al GPS del vehículo.
 
+- Si dos estaciones de la ruta quedan dentro del radio, se toma la más cercana.
+- Si el mismo vehículo vuelve a entrar a la misma estación y ruta en menos
+  de 5 minutos, se descarta: suele ser ruido del GPS en el borde del radio.
+
 ## Notas
 
 La API de SONDA devuelve URLs con vigencia de 10
@@ -202,5 +214,10 @@ las renueva antes de que expiren, sin intervención
 manual.
 
 Los timestamps del feed están en Unix epoch (UTC).
+
+Las posiciones con más de 5 minutos de antigüedad (configurable con
+`VEHICULO_VIGENCIA_MINUTOS`) se ignoran: no generan pasos y no aparecen
+en `/mapa/vehiculos`. Así se descartan autobuses que dejaron de reportar
+y GPS con el reloj desfasado.
 
 Los datos de latitud y longitud están en grados decimales WGS84

@@ -26,6 +26,7 @@ Dependencias:
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 
 import asyncpg
@@ -49,6 +50,14 @@ _worker_frecuencias_task: asyncio.Task | None = None
 """
 Referencia a las tareas asíncrona de los workers, para poder cancelarlas
 limpiamente al apagar la aplicación.
+"""
+
+_ultimo_ciclo_ok: datetime | None = None
+_vehiculos_ultimo_ciclo: int = 0
+_duracion_ultimo_ciclo: float | None = None
+"""
+Resultado del último ciclo de polling que terminó bien (el feed se descargó
+y se procesó). Lo consulta /health a través de estado_polling().
 """
 
 
@@ -89,6 +98,13 @@ async def _detectar_paso(
     if not route_id:
         return
 
+    # Una posición vieja no sirve para detectar ni para fechar un paso:
+    # puede ser un autobús que dejó de reportar o un GPS con el reloj
+    # desfasado (en los datos reales hay posiciones fechadas en el año 2000).
+    antiguedad_segundos = datetime.now(timezone.utc).timestamp() - vehiculo_nuevo.feed_timestamp
+    if antiguedad_segundos > settings.vehiculo_vigencia_minutos * 60:
+        return
+
     # Cargar estaciones de la ruta
     if route_id not in cache_estaciones:
         cache_estaciones[route_id] = await get_estaciones_de_ruta(conn, route_id)
@@ -97,14 +113,18 @@ async def _detectar_paso(
     if not estaciones:
         return
 
-    # Encontrar la estación más cercana dentro del radio
+    # Encontrar la estación más cercana dentro del radio. Se recorren todas:
+    # si dos estaciones de la ruta quedan dentro del radio, quedarse con la
+    # primera hacía que el vehículo "brincara" entre ellas con el ruido del GPS.
     estacion_actual_id = None
+    menor_distancia = settings.station_radius_meters
     for est in estaciones:
-        if distancia_metros(
+        distancia = distancia_metros(
             vehiculo_nuevo.lat, vehiculo_nuevo.lon, est.lat, est.lon
-        ) <= settings.station_radius_meters:
+        )
+        if distancia <= menor_distancia:
+            menor_distancia = distancia
             estacion_actual_id = est.stop_id
-            break
 
     vehiculo_nuevo.estacion_actual_id = estacion_actual_id
 
@@ -123,14 +143,14 @@ async def _detectar_paso(
                 vehiculo_nuevo.feed_timestamp, tz=timezone.utc
             ),
         )
-        await insertar_paso(conn, paso)
-        logger.info(
-            "Paso confirmado: vehiculo=%s label=%s estacion=%s ruta=%s",
-            vehiculo_nuevo.vehicle_id,
-            vehiculo_nuevo.label,
-            estacion_actual_id,
-            route_id,
-        )
+        if await insertar_paso(conn, paso):
+            logger.info(
+                "Paso confirmado: vehiculo=%s label=%s estacion=%s ruta=%s",
+                vehiculo_nuevo.vehicle_id,
+                vehiculo_nuevo.label,
+                estacion_actual_id,
+                route_id,
+            )
 
 
 # Ciclo principal
@@ -143,9 +163,14 @@ async def _ciclo_polling(pool: asyncpg.Pool) -> None:
     Si se registra un error, se aborta el ciclo (no se procesan vehículos
     hasta la siguiente iteración).
 
+    Si el ciclo termina bien, actualiza el estado que expone estado_polling().
+
     Args:
         pool: Pool de conexiones a PostgreSQL.
     """
+    global _ultimo_ciclo_ok, _vehiculos_ultimo_ciclo, _duracion_ultimo_ciclo
+    inicio = time.monotonic()
+
     try:
         vehiculos = await obtener_vehiculos_actuales()
     except Exception as e:
@@ -173,7 +198,14 @@ async def _ciclo_polling(pool: asyncpg.Pool) -> None:
             except Exception as e:
                 logger.error("Error procesando vehiculo %s: %s", v.vehicle_id, e)
 
-    logger.debug("Ciclo completado: %d vehiculos procesados.", len(vehiculos))
+    _ultimo_ciclo_ok = datetime.now(timezone.utc)
+    _vehiculos_ultimo_ciclo = len(vehiculos)
+    _duracion_ultimo_ciclo = time.monotonic() - inicio
+    logger.debug(
+        "Ciclo completado: %d vehiculos procesados en %.2fs.",
+        _vehiculos_ultimo_ciclo,
+        _duracion_ultimo_ciclo,
+    )
 
 
 async def _loop_polling() -> None:
@@ -245,6 +277,37 @@ async def _loop_frecuencias() -> None:
             logger.error("Error al recalcular frecuencias: %s", e)
 
 # API
+
+def estado_polling() -> dict:
+    """
+    Resume la salud del worker de polling para el endpoint /health.
+
+    Se considera que funciona (ok=True) si su último ciclo exitoso terminó
+    hace menos de 3 intervalos de polling. Eso tolera un ciclo fallido
+    aislado (p. ej. un timeout de SONDA), pero no dos seguidos.
+
+    Returns:
+        Diccionario con:
+            - ok: True si el worker completó un ciclo recientemente.
+            - ultimo_ciclo: Momento (UTC) en que terminó el último ciclo
+              exitoso, o None si aún no hay ninguno.
+            - vehiculos: Vehículos recibidos del feed en ese ciclo.
+            - duracion_ciclo_segundos: Cuánto tardó ese ciclo.
+    """
+    limite_segundos = 3 * settings.polling_interval_seconds
+    ok = (
+        _ultimo_ciclo_ok is not None
+        and (datetime.now(timezone.utc) - _ultimo_ciclo_ok).total_seconds() <= limite_segundos
+    )
+    return {
+        "ok": ok,
+        "ultimo_ciclo": _ultimo_ciclo_ok,
+        "vehiculos": _vehiculos_ultimo_ciclo,
+        "duracion_ciclo_segundos": (
+            round(_duracion_ultimo_ciclo, 2) if _duracion_ultimo_ciclo is not None else None
+        ),
+    }
+
 
 async def iniciar_worker() -> None:
     """

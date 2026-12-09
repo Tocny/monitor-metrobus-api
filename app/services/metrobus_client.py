@@ -126,13 +126,24 @@ async def _validar() -> None:
 
     try:
         data = resp.json()
-        _url_realtime = data["urlRealTime"]
-        _url_static = data["urlStatic"]
-    except (ValueError, KeyError) as e:
+    except ValueError as e:
+        # Ej. una página HTML de mantenimiento con status 200
         raise ErrorAutenticacionMetrobus(
-            f"Respuesta inesperada de partnerValidation: {e}. "
-            f"Campos recibidos: {list(data.keys()) if isinstance(data, dict) else 'no es JSON'}"
+            f"partnerValidation no devolvió JSON: {resp.text[:300]!r}"
         ) from e
+
+    try:
+        url_realtime = data["urlRealTime"]
+        url_static = data["urlStatic"]
+    except (KeyError, TypeError) as e:
+        recibido = list(data.keys()) if isinstance(data, dict) else type(data).__name__
+        raise ErrorAutenticacionMetrobus(
+            f"Respuesta inesperada de partnerValidation: falta {e}. "
+            f"Recibido: {recibido}"
+        ) from e
+
+    # Se actualizan juntas para no quedar con una URL nueva y otra vieja
+    _url_realtime, _url_static = url_realtime, url_static
 
     _expira_en = datetime.now(timezone.utc) + timedelta(minutes=VIGENCIA_MINUTOS)
     logger.debug("URLs prefirmadas renovadas. Expiran en %d min.", VIGENCIA_MINUTOS)
