@@ -26,6 +26,7 @@ Dependencias:
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone
 
 import asyncpg
@@ -49,6 +50,14 @@ _worker_frecuencias_task: asyncio.Task | None = None
 """
 Referencia a las tareas asíncrona de los workers, para poder cancelarlas
 limpiamente al apagar la aplicación.
+"""
+
+_ultimo_ciclo_ok: datetime | None = None
+_vehiculos_ultimo_ciclo: int = 0
+_duracion_ultimo_ciclo: float | None = None
+"""
+Resultado del último ciclo de polling que terminó bien (el feed se descargó
+y se procesó). Lo consulta /health a través de estado_polling().
 """
 
 
@@ -143,9 +152,14 @@ async def _ciclo_polling(pool: asyncpg.Pool) -> None:
     Si se registra un error, se aborta el ciclo (no se procesan vehículos
     hasta la siguiente iteración).
 
+    Si el ciclo termina bien, actualiza el estado que expone estado_polling().
+
     Args:
         pool: Pool de conexiones a PostgreSQL.
     """
+    global _ultimo_ciclo_ok, _vehiculos_ultimo_ciclo, _duracion_ultimo_ciclo
+    inicio = time.monotonic()
+
     try:
         vehiculos = await obtener_vehiculos_actuales()
     except Exception as e:
@@ -173,7 +187,14 @@ async def _ciclo_polling(pool: asyncpg.Pool) -> None:
             except Exception as e:
                 logger.error("Error procesando vehiculo %s: %s", v.vehicle_id, e)
 
-    logger.debug("Ciclo completado: %d vehiculos procesados.", len(vehiculos))
+    _ultimo_ciclo_ok = datetime.now(timezone.utc)
+    _vehiculos_ultimo_ciclo = len(vehiculos)
+    _duracion_ultimo_ciclo = time.monotonic() - inicio
+    logger.debug(
+        "Ciclo completado: %d vehiculos procesados en %.2fs.",
+        _vehiculos_ultimo_ciclo,
+        _duracion_ultimo_ciclo,
+    )
 
 
 async def _loop_polling() -> None:
@@ -245,6 +266,37 @@ async def _loop_frecuencias() -> None:
             logger.error("Error al recalcular frecuencias: %s", e)
 
 # API
+
+def estado_polling() -> dict:
+    """
+    Resume la salud del worker de polling para el endpoint /health.
+
+    Se considera que funciona (ok=True) si su último ciclo exitoso terminó
+    hace menos de 3 intervalos de polling. Eso tolera un ciclo fallido
+    aislado (p. ej. un timeout de SONDA), pero no dos seguidos.
+
+    Returns:
+        Diccionario con:
+            - ok: True si el worker completó un ciclo recientemente.
+            - ultimo_ciclo: Momento (UTC) en que terminó el último ciclo
+              exitoso, o None si aún no hay ninguno.
+            - vehiculos: Vehículos recibidos del feed en ese ciclo.
+            - duracion_ciclo_segundos: Cuánto tardó ese ciclo.
+    """
+    limite_segundos = 3 * settings.polling_interval_seconds
+    ok = (
+        _ultimo_ciclo_ok is not None
+        and (datetime.now(timezone.utc) - _ultimo_ciclo_ok).total_seconds() <= limite_segundos
+    )
+    return {
+        "ok": ok,
+        "ultimo_ciclo": _ultimo_ciclo_ok,
+        "vehiculos": _vehiculos_ultimo_ciclo,
+        "duracion_ciclo_segundos": (
+            round(_duracion_ultimo_ciclo, 2) if _duracion_ultimo_ciclo is not None else None
+        ),
+    }
+
 
 async def iniciar_worker() -> None:
     """

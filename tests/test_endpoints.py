@@ -34,18 +34,26 @@ async def test_health(client, mocker):
         - El endpoint devuelve 200 OK.
         - El status es "ok".
         - database_connected es True.
+        - worker.ok es True.
 
-    Asegura que la aplicación está en funcionamiento.
+    Asegura que la aplicación está en funcionamiento. En los tests el
+    worker no corre, así que se simula que completó un ciclo
+    (los casos del worker están en test_health_worker.py).
     """
     mocker.patch(
         "app.api.routes.health.check_db_connection",
         return_value=True
+    )
+    mocker.patch(
+        "app.api.routes.health.estado_polling",
+        return_value={"ok": True, "ultimo_ciclo": None, "vehiculos": 829, "duracion_ciclo_segundos": 1.5},
     )
     resp = await client.get("/health")
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
     assert data["database_connected"] is True
+    assert data["worker"]["ok"] is True
 
 
 # Endpoint: estación más cercana (/estaciones/cercana)

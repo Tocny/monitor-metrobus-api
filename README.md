@@ -159,7 +159,11 @@ FeatureCollection de LineStrings (trazos de línea para dibujar el mapa.)
 ```
 GET /health 
 ```
-Estado de la app (status, app, ambiente, conexión a la db).
+Estado de la app (status, app, ambiente, conexión a la db y estado del
+worker de polling). `status` es `"degraded"` si la base de datos no
+responde o si el worker lleva más de 3 ciclos sin procesar el feed
+(por ejemplo, porque SONDA rechaza el login). En `worker` se reporta el
+último ciclo exitoso, cuántos vehículos traía el feed y cuánto tardó.
 
 
 ## Requisitos
