@@ -13,11 +13,14 @@ Dependencias:
 
 import asyncpg
 
+from app.core.config import get_settings
 from app.entities.estacion import Estacion, EstadoEstacion
 from app.repositories.estaciones_repository import (
     get_estacion_cercana,
     get_estado_estacion,
 )
+
+settings = get_settings()
 
 
 async def obtener_estacion_cercana(
@@ -57,8 +60,13 @@ async def obtener_estado_estacion(
     Obtiene el estado completo de una estación.
 
     Esto incluye el nombre de la estación y, para cada ruta que pasa
-    por ella, el último paso registrado. La información se
+    por ella, el último paso registrado y su frecuencia. La información se
     obtiene en una sola consulta.
+
+    La frecuencia solo se muestra si el worker la recalculó en los últimos
+    dos ciclos (2 x frecuencia_intervalo_calculo_minutos). Si no, es que en
+    la ventana de análisis no hubo pasos suficientes (p. ej. de noche) y el
+    valor guardado ya no describe el servicio actual.
 
     Args:
         conn: Conexión activa a PostgreSQL.
@@ -78,4 +86,5 @@ async def obtener_estado_estacion(
         ...             if ruta.ultimo_paso:
         ...                 print(f"  {ruta.nombre_corto}: último paso {ruta.ultimo_paso.detectado_en}")
     """
-    return await get_estado_estacion(conn, stop_id)
+    vigencia_frecuencia = 2 * settings.frecuencia_intervalo_calculo_minutos
+    return await get_estado_estacion(conn, stop_id, vigencia_frecuencia)

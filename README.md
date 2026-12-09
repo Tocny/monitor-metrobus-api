@@ -78,6 +78,10 @@ GET /estaciones/{stop_id}/estado
 ```
 Todas las rutas que pasan por una estación y el último paso registrado
 de cada una. Es el endpoint principal para el que se creó el proyecto.
+
+Cada ruta incluye `frecuencia_minutos`: el intervalo promedio entre
+autobuses en los últimos 30 minutos. Es `null` si en ese lapso no hubo
+pasos suficientes para calcularlo (por ejemplo, de noche).
 ```
 http://localhost:8000/estaciones/319cb7/estado
 
