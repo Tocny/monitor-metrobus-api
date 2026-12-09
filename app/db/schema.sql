@@ -167,6 +167,10 @@ COMMENT ON INDEX ix_pasos_registrados_route_id IS 'Índice para consultas por ru
 CREATE INDEX IF NOT EXISTS ix_pasos_registrados_detectado_en ON pasos_registrados (detectado_en);
 COMMENT ON INDEX ix_pasos_registrados_detectado_en IS 'Índice por tiempo para consultas temporales y para la poda de registros antiguos.';
 
+CREATE INDEX IF NOT EXISTS ix_pasos_registrados_estacion_ruta_fecha
+    ON pasos_registrados (estacion_id, route_id, detectado_en DESC);
+COMMENT ON INDEX ix_pasos_registrados_estacion_ruta_fecha IS 'Índice para "los últimos pasos de una estación+ruta": lo usan el último paso, el historial, el estado de la estación, la poda por combinación y la verificación de re-entradas.';
+
 -- ----------------------------------------------------------------
 -- Tabla: shapes
 -- ----------------------------------------------------------------

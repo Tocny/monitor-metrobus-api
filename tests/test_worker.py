@@ -17,6 +17,7 @@ Casos cubiertos:
     3. Vehículo fuera del radio de todas las estaciones.
     4. Vehículo sin route_id.
     5. Caché de estaciones por ruta.
+    6. Dos estaciones dentro del radio: se elige la más cercana.
 
 Dependencias:
     - pytest.
@@ -235,3 +236,36 @@ async def test_cache_evita_queries_repetidas(
     await _detectar_paso(conn, vehiculo_2, cache)
 
     assert mock_get_estaciones.call_count == 1
+
+
+async def test_elige_la_estacion_mas_cercana_dentro_del_radio(
+    conn, vehiculo_en_insurgentes, estacion_insurgentes, mocker
+):
+    """
+    Escenario: Dos estaciones de la ruta quedan dentro del radio.
+
+    Antes se tomaba la primera estación de la lista (orden de la ruta)
+    aunque hubiera otra más cercana; con el ruido del GPS eso hacía que el
+    vehículo alternara entre ambas y registrara pasos falsos.
+
+    Comportamiento esperado:
+        - La estación "lejana" (~33 m) viene primero en la lista.
+        - Se registra el paso en Insurgentes, que está a 0 m.
+    """
+    estacion_lejana = Estacion(
+        stop_id="est_lejana", nombre="Lejana", lat=19.4287, lon=-99.1677
+    )
+    mocker.patch("app.services.worker.get_vehiculo", return_value=None)
+    mocker.patch(
+        "app.services.worker.get_estaciones_de_ruta",
+        return_value=[estacion_lejana, estacion_insurgentes],
+    )
+    mock_insertar = mocker.patch(
+        "app.services.worker.insertar_paso", new_callable=AsyncMock
+    )
+
+    await _detectar_paso(conn, vehiculo_en_insurgentes, {})
+
+    paso: PasoRegistrado = mock_insertar.call_args[0][1]
+    assert paso.estacion_id == "est001"
+    assert vehiculo_en_insurgentes.estacion_actual_id == "est001"

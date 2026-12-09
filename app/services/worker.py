@@ -97,14 +97,18 @@ async def _detectar_paso(
     if not estaciones:
         return
 
-    # Encontrar la estación más cercana dentro del radio
+    # Encontrar la estación más cercana dentro del radio. Se recorren todas:
+    # si dos estaciones de la ruta quedan dentro del radio, quedarse con la
+    # primera hacía que el vehículo "brincara" entre ellas con el ruido del GPS.
     estacion_actual_id = None
+    menor_distancia = settings.station_radius_meters
     for est in estaciones:
-        if distancia_metros(
+        distancia = distancia_metros(
             vehiculo_nuevo.lat, vehiculo_nuevo.lon, est.lat, est.lon
-        ) <= settings.station_radius_meters:
+        )
+        if distancia <= menor_distancia:
+            menor_distancia = distancia
             estacion_actual_id = est.stop_id
-            break
 
     vehiculo_nuevo.estacion_actual_id = estacion_actual_id
 
@@ -123,14 +127,14 @@ async def _detectar_paso(
                 vehiculo_nuevo.feed_timestamp, tz=timezone.utc
             ),
         )
-        await insertar_paso(conn, paso)
-        logger.info(
-            "Paso confirmado: vehiculo=%s label=%s estacion=%s ruta=%s",
-            vehiculo_nuevo.vehicle_id,
-            vehiculo_nuevo.label,
-            estacion_actual_id,
-            route_id,
-        )
+        if await insertar_paso(conn, paso):
+            logger.info(
+                "Paso confirmado: vehiculo=%s label=%s estacion=%s ruta=%s",
+                vehiculo_nuevo.vehicle_id,
+                vehiculo_nuevo.label,
+                estacion_actual_id,
+                route_id,
+            )
 
 
 # Ciclo principal
