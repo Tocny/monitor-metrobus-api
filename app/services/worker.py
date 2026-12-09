@@ -15,7 +15,9 @@ Flujo principal:
        (vía vehiculos_repository).
     5. Espera 30 segundos y repite.
 
-El worker se ejecuta como una tarea asíncrona en segundo plano.
+El worker corre en su propio proceso (app/worker_main.py), separado de la
+API. Dentro de ese proceso, el polling y las frecuencias son dos tareas
+asíncronas.
 
 Dependencias:
     - app.services.metrobus_client: Descarga y parsea el feed GTFS-RT.
@@ -344,11 +346,11 @@ async def iniciar_worker() -> None:
     """
     Inicia el worker de polling y el de frecuencias como tareas asincronas en segundo plano.
 
-    Esta función se llama desde el lifespan (en main) cuando
-    la aplicación arranca. La tarea se ejecuta en el event loop principal.
+    Esta función se llama desde app/worker_main.py al arrancar el proceso
+    del worker.
 
-    La tarea se almacena en la variable global _worker_task para poder
-    ser cancelada al apagar la aplicación.
+    Las tareas se guardan en variables globales para poder cancelarlas
+    al apagar.
     """
     global _worker_polling_task, _worker_frecuencias_task
     _worker_polling_task = asyncio.create_task(_loop_polling(), name="worker-polling")
@@ -361,9 +363,8 @@ async def detener_worker() -> None:
 
     Cancela la tarea asíncrona del worker y espera a que termine.
 
-    Esta función se llama desde el lifespan (en main) cuando
-    la aplicación se apaga, asegurando que no queden tareas en segundo
-    plano colgadas.
+    Esta función se llama desde app/worker_main.py al apagar el proceso
+    del worker, asegurando que no queden tareas colgadas.
     """
     global _worker_polling_task, _worker_frecuencias_task
     for task in (_worker_polling_task, _worker_frecuencias_task):

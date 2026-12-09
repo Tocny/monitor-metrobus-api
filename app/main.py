@@ -19,7 +19,6 @@ from app.api.routes import debug, health
 from app.controllers import estaciones_controller, mapa_controller, pasos_controller
 from app.core.config import get_settings
 from app.db.session import close_pool, init_models
-from app.services.worker import detener_worker, iniciar_worker
 
 settings = get_settings()
 
@@ -34,12 +33,11 @@ logger = logging.getLogger(__name__)
 limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 
 
+# El worker de polling NO corre aquí: es otro proceso (app/worker_main.py).
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_models()
-    await iniciar_worker()
     yield
-    await detener_worker()
     await close_pool()
 
 

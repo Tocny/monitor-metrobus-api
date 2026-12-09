@@ -34,6 +34,8 @@ app/
   db/                # Conexión a BD y DDL del esquema
   core/              # Configuración (variables de entorno)
   api/routes/        # Endpoints de prueba y salud del sistema.
+  main.py            # Proceso de la API
+  worker_main.py     # Proceso del worker (polling del feed y frecuencias)
 scripts/             # ETL de datos estáticos
 ```
 
@@ -181,7 +183,7 @@ responde o si el worker lleva más de 3 ciclos sin procesar el feed
 ## Instalación
 
 ```bash
-# 1. Levantar los contenedores (app + PostgreSQL/PostGIS)
+# 1. Levantar los contenedores (api + worker + PostgreSQL/PostGIS)
 docker compose up --build
 
 # 2. Verificar que esté saludable
@@ -192,8 +194,10 @@ docker compose cp ./file.zip api:/code/file.zip
 docker compose exec api python -m scripts.cargar_gtfs_estatico /code/file.zip
 ```
 
-El worker de polling arranca automáticamente con la app y comienza a
-detectar pasos de inmediato.
+El worker de polling corre en su propio contenedor (`worker`) y comienza
+a detectar pasos de inmediato. La API y el worker son procesos separados:
+reiniciar la API no interrumpe la detección. Debe haber una sola instancia
+del worker. Sus logs se ven con `docker compose logs -f worker`.
 
 ## Detección de pasos
 
