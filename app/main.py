@@ -43,14 +43,17 @@ async def lifespan(app: FastAPI):
     await close_pool()
 
 
+# En producción no se publica la documentación interactiva.
+es_produccion = settings.environment == "production"
+
 app = FastAPI(
     title=settings.app_name,
     description="Sistema de monitoreo en tiempo real de Metrobus CDMX",
     version="0.1.0",
     lifespan=lifespan,
-    docs_url=None if settings.environment == "production" else "/docs",
-    redoc_url=None if settings.environment == "production" else "/redoc",
-    openapi_url=None if settings.environment == "production" else "/openapi.json",
+    docs_url=None if es_produccion else "/docs",
+    redoc_url=None if es_produccion else "/redoc",
+    openapi_url=None if es_produccion else "/openapi.json",
 )
 
 # Config rate limiter
@@ -58,17 +61,11 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 
-# Config de cors
-ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://localhost:5173",
-]
-if settings.environment == "development":
-    ALLOWED_ORIGINS.append("*")
-
+# Config de cors: en desarrollo cualquier origen; en producción solo los
+# de CORS_ORIGINS (el dominio del frontend).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    allow_origins=settings.cors_origins if es_produccion else ["*"],
     allow_methods=["GET"],
     allow_headers=["*"],
     allow_credentials=True,
@@ -97,5 +94,5 @@ app.include_router(mapa_controller.router)
 async def root():
     return {
         "mensaje": f"{settings.app_name} corriendo",
-        "docs": "/docs",
+        "docs": app.docs_url,
     }
