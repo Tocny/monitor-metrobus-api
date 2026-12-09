@@ -1,10 +1,12 @@
 name: CI
 
+# development es la rama de integración: las ramas de trabajo se mergean ahí
+# por PR y, cuando está estable, development se mergea a main.
 on:
   push:
-    branches: [main]
+    branches: [main, development]
   pull_request:
-    branches: [main]
+    branches: [main, development]
 
 jobs:
   tests:
