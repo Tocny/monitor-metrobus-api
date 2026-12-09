@@ -15,6 +15,21 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     restart: unless-stopped
 
+  # Polling del feed y frecuencias, en su propio proceso. Una sola instancia.
+  worker:
+    build: .
+    container_name: monitor-metrobus-worker
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./app:/code/app
+    # watchfiles reinicia el worker cuando cambia el código, como --reload en la API.
+    command: watchfiles --filter python "python -m app.worker_main" /code/app
+    restart: unless-stopped
+
   db:
     image: postgis/postgis:16-3.4
     container_name: monitor-metrobus-db
