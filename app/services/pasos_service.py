@@ -70,7 +70,7 @@ async def obtener_ultimos_pasos(
     o para calcular metricas de frecuencia.
 
     El número máximo de pasos devueltos está definido por la constante
-    MAX_PASOS_POR_ESTACION_RUTA en el repositorio (max 10),
+    MAX_PASOS_POR_ESTACION_RUTA en el repositorio (max 30),
 
     Args:
         conn: Conexión activa a PostgreSQL.

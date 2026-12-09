@@ -82,13 +82,13 @@ async def historial_pasos(
     conn: asyncpg.Connection = Depends(get_db),
 ):
     """
-    Devuelve los últimos pasos registrados (max 10) de
+    Devuelve los últimos pasos registrados (max 30) de
     la ruta indicada en esta estación.
 
     Este endpoint es para mostrar un historial reciente.
 
     El número máximo de pasos retornados está definido por la constante
-    MAX_PASOS_POR_ESTACION_RUTA en el repositorio de pasos (10).
+    MAX_PASOS_POR_ESTACION_RUTA en el repositorio de pasos (30).
 
     Args:
         stop_id: Identificador de la estación.
