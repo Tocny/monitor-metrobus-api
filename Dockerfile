@@ -17,6 +17,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY ./app ./app
 COPY ./scripts ./scripts
 
+# Corre sin privilegios de root: si alguien llegara a ejecutar código a
+# través de la app, no tendría root dentro del contenedor.
+RUN useradd --create-home app
+USER app
+
 EXPOSE 8000
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
