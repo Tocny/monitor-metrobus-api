@@ -129,8 +129,8 @@ COMMENT ON COLUMN vehiculos_actuales.actualizado_en IS 'Momento en que se actual
 -- Tabla: pasos_registrados
 -- ----------------------------------------------------------------
 -- El log real de pasos confirmados: "el vehiculo X paso por la
--- estacion Y a las HH:MM:SS". Se acota a los ultimos N (10 por
--- defecto, ver app/services/retencion.py) registros POR CADA
+-- estacion Y a las HH:MM:SS". Se acota a los ultimos N (30, ver
+-- MAX_PASOS_POR_ESTACION_RUTA en pasos_repository.py) registros POR CADA
 -- combinacion (estacion_id, route_id) -- no de forma global -- para
 -- que una estacion muy transitada no desplace el historial de las
 -- demas.
@@ -224,17 +224,7 @@ COMMENT ON DATABASE metrobus IS 'Base de datos del proyecto Monitor Metrobús. C
 -- LIMIT 1;
 
 -- ----------------------------------------------------------------
--- Consulta de ejemplo: poda de pasos_registrados a los ultimos N
--- por estacion+ruta (la corre el worker despues de cada insercion,
--- ver app/services/retencion.py -- aqui solo de referencia)
+-- La poda de pasos_registrados a los ultimos N por estacion+ruta la
+-- corre el worker despues de cada insercion: ver _SQL_PODAR en
+-- app/repositories/pasos_repository.py.
 -- ----------------------------------------------------------------
--- DELETE FROM pasos_registrados
--- WHERE id IN (
---     SELECT id FROM (
---         SELECT id, ROW_NUMBER() OVER (
---             PARTITION BY estacion_id, route_id ORDER BY detectado_en DESC
---         ) AS posicion
---         FROM pasos_registrados
---     ) ranked
---     WHERE posicion > 10
--- );

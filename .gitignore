@@ -8,6 +8,10 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+.pytest_cache/
+
+# Reportes generados por newman (Postman)
+postman/newman/
 
 # Docker
 *.log

@@ -55,7 +55,8 @@ Alimentadas por el worker de polling:
 | Tabla | Descripción |
 |-------|-------------|
 | `vehiculos_actuales` | Última posición de cada vehículo activo, 1 registro por vehiculo | 
-| `pasos_registrados` | Eventos confirmados de paso por estación, maximo 10 registros por estacion-ruta |
+| `pasos_registrados` | Eventos confirmados de paso por estación, maximo 30 registros por estacion-ruta |
+| `frecuencias` | Intervalo promedio entre autobuses por estación-ruta, recalculado cada 5 minutos |
 
 ## Endpoints
 
@@ -137,7 +138,7 @@ GET /estaciones/{stop_id}/ultimo-paso?route_id={route_id}
 ```
 GET /estaciones/{stop_id}/pasos?route_id={route_id}
 ```
-Historial reciente de pasos (maximo 10).
+Historial reciente de pasos (maximo 30).
 
 ### GeoJSON para implementacion con mapa
 ```

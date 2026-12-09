@@ -1,6 +1,10 @@
 """
-Carga el DDLdesde el archivo schema.sql
+Carga el DDL desde el archivo schema.sql.
 
+    - DDL_SQL: el archivo completo, para ejecutarlo de una sola vez
+      (lo usa scripts/cargar_gtfs_estatico.py).
+    - get_sentencias(): las sentencias por separado (lo usan init_models()
+      y los tests).
 """
 
 from pathlib import Path
@@ -10,12 +14,6 @@ _SCHEMA_PATH: Path = Path(__file__).parent / "schema.sql"
 
 # Contenido completo del archivo SQL
 DDL_SQL: str = _SCHEMA_PATH.read_text(encoding="utf-8")
-
-# app/db/schema.py
-
-from pathlib import Path
-
-_SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 
 
 def _limpiar_sentencia(stmt: str) -> str:
