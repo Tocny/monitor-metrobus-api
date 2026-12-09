@@ -153,9 +153,20 @@ class Settings(BaseSettings):
 
     frecuencia_intervalo_calculo_minutos: int = Field(
         default=5,
-        description="Cada cuántos minutos el worker recalcula las frecuencias",
+        description="Cada cuántos minutos el worker recalcula las frecuencias y los tiempos de tramo",
     )
     '''Cada cuantos minutos se recalcula la frecuencia'''
+
+    # --- ETA ---
+    eta_ventana_minutos: int = Field(
+        default=60,
+        description="Ventana de pasos recientes con la que se mide el tiempo de cada tramo",
+    )
+    """
+    Minutos de pasos recientes con los que se mide cuánto tarda cada tramo.
+    En un backtest con pasos reales, 60 min dio un error un poco menor que
+    30 min y dejó menos tramos sin medir.
+    """
 
 @lru_cache
 def get_settings() -> Settings:
