@@ -171,6 +171,10 @@ CREATE INDEX IF NOT EXISTS ix_pasos_registrados_estacion_ruta_fecha
     ON pasos_registrados (estacion_id, route_id, detectado_en DESC);
 COMMENT ON INDEX ix_pasos_registrados_estacion_ruta_fecha IS 'Índice para "los últimos pasos de una estación+ruta": lo usan el último paso, el historial, el estado de la estación, la poda por combinación y la verificación de re-entradas.';
 
+CREATE INDEX IF NOT EXISTS ix_pasos_registrados_vehiculo_fecha
+    ON pasos_registrados (vehicle_id, detectado_en DESC);
+COMMENT ON INDEX ix_pasos_registrados_vehiculo_fecha IS 'Índice para "la última estación por la que pasó un vehículo": lo usa el cálculo del ETA.';
+
 -- ----------------------------------------------------------------
 -- Tabla: shapes
 -- ----------------------------------------------------------------
