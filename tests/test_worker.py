@@ -24,6 +24,8 @@ Dependencias:
     - app.services.worker._detectar_paso.
 """
 
+import time
+
 import pytest
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
@@ -39,7 +41,8 @@ from app.services.worker import _detectar_paso
 @pytest.fixture
 def vehiculo_en_insurgentes():
     """
-    Vehículo posicionado sobre la estación Insurgentes.
+    Vehículo posicionado sobre la estación Insurgentes, con una posición
+    recién reportada (las posiciones viejas no generan pasos).
     """
     return VehiculoActual(
         vehicle_id="v001",
@@ -47,7 +50,7 @@ def vehiculo_en_insurgentes():
         route_id="r001",
         lat=19.4284,
         lon=-99.1677,
-        feed_timestamp=1_000_000,
+        feed_timestamp=int(time.time()),
         actualizado_en=datetime.now(timezone.utc),
     )
 
@@ -227,7 +230,7 @@ async def test_cache_evita_queries_repetidas(
         route_id="r001", 
         lat=19.4284,
         lon=-99.1677,
-        feed_timestamp=1_000_001,
+        feed_timestamp=int(time.time()),
         actualizado_en=datetime.now(timezone.utc),
     )
 

@@ -116,6 +116,17 @@ class Settings(BaseSettings):
     )
     """Radio en metros para detectar que un vehículo está en una estación (default: 70m)."""
 
+    vehiculo_vigencia_minutos: int = Field(
+        default=5,
+        description="Antigüedad máxima de la posición GPS de un vehículo para considerarla vigente",
+    )
+    """
+    Una posición con más antigüedad que esto se ignora: no genera pasos y el
+    vehículo no se muestra en el mapa. Cubre autobuses que dejaron de reportar
+    y GPS con el reloj desfasado (en los datos reales hay posiciones fechadas
+    en el año 2000).
+    """
+
     # --- Worker de frecuencias ---
     frecuencia_intervalo_analisis_minutos: int = Field(
         default=30,

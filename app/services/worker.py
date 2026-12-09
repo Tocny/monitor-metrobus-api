@@ -89,6 +89,13 @@ async def _detectar_paso(
     if not route_id:
         return
 
+    # Una posición vieja no sirve para detectar ni para fechar un paso:
+    # puede ser un autobús que dejó de reportar o un GPS con el reloj
+    # desfasado (en los datos reales hay posiciones fechadas en el año 2000).
+    antiguedad_segundos = datetime.now(timezone.utc).timestamp() - vehiculo_nuevo.feed_timestamp
+    if antiguedad_segundos > settings.vehiculo_vigencia_minutos * 60:
+        return
+
     # Cargar estaciones de la ruta
     if route_id not in cache_estaciones:
         cache_estaciones[route_id] = await get_estaciones_de_ruta(conn, route_id)

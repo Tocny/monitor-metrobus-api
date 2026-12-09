@@ -202,4 +202,9 @@ manual.
 
 Los timestamps del feed están en Unix epoch (UTC).
 
+Las posiciones con más de 5 minutos de antigüedad (configurable con
+`VEHICULO_VIGENCIA_MINUTOS`) se ignoran: no generan pasos y no aparecen
+en `/mapa/vehiculos`. Así se descartan autobuses que dejaron de reportar
+y GPS con el reloj desfasado.
+
 Los datos de latitud y longitud están en grados decimales WGS84
