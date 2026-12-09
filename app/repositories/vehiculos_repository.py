@@ -27,12 +27,16 @@ _SQL_GET_VEHICULO = """
 """
 # Obtiene la última posición conocida de un vehículo por su ID.
 
-_SQL_GET_TODOS = """
+_SQL_GET_RECIENTES = """
     SELECT vehicle_id, label, route_id, lat, lon, velocidad,
            feed_timestamp, estacion_actual_id, actualizado_en
     FROM vehiculos_actuales
+    WHERE to_timestamp(feed_timestamp) >= NOW() - make_interval(mins => $1::int)
 """
-# Obtiene las posiciones de todos los vehículos activos.
+# Obtiene las posiciones de los vehículos que reportaron en los últimos
+# $1 minutos. La tabla conserva la última posición de TODOS los vehículos
+# que alguna vez aparecieron en el feed, incluidos los que ya terminaron
+# servicio; sin este filtro el mapa los seguiría mostrando.
 
 _SQL_UPSERT_VEHICULO = """
     INSERT INTO vehiculos_actuales
@@ -84,27 +88,30 @@ async def get_vehiculo(
     return VehiculoActual(**dict(fila))
 
 
-async def get_todos_vehiculos(
+async def get_vehiculos_recientes(
     conn: asyncpg.Connection,
+    vigencia_minutos: int,
 ) -> list[VehiculoActual]:
     """
-    Obtiene las posiciones de todos los vehículos activos.
+    Obtiene las posiciones de los vehículos con señal reciente.
 
-    Útil para mostrar todos los autobuses en el mapa.
+    Útil para mostrar los autobuses en servicio en el mapa.
 
     Args:
         conn: Conexión activa a PostgreSQL.
+        vigencia_minutos: Antigüedad máxima (en minutos) de la posición
+            reportada por el feed (feed_timestamp).
 
     Returns:
-        Lista de objetos VehiculoActual. Si no hay vehículos activos,
-        retorna lista vacía.
+        Lista de objetos VehiculoActual. Si no hay vehículos con señal
+        reciente, retorna lista vacía.
 
     Example:
-        >>> vehiculos = await get_todos_vehiculos(conn)
+        >>> vehiculos = await get_vehiculos_recientes(conn, 5)
         >>> print(f"Autobuses activos: {len(vehiculos)}")
         Autobuses activos: 829
     """
-    filas = await conn.fetch(_SQL_GET_TODOS)
+    filas = await conn.fetch(_SQL_GET_RECIENTES, vigencia_minutos)
     return [VehiculoActual(**dict(f)) for f in filas]
 
 

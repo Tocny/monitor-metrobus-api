@@ -26,7 +26,10 @@ from app.entities.vehiculo import VehiculoActual
 from app.repositories.estaciones_repository import get_estacion_cercana
 from app.repositories.rutas_repository import get_todas_las_rutas
 from app.repositories.shapes_repository import get_todos_los_puntos
-from app.repositories.vehiculos_repository import get_todos_vehiculos
+from app.repositories.vehiculos_repository import get_vehiculos_recientes
+from app.core.config import get_settings
+
+settings = get_settings()
 
 
 async def obtener_estaciones_para_mapa(
@@ -61,17 +64,18 @@ async def obtener_vehiculos_para_mapa(
     conn: asyncpg.Connection,
 ) -> list[VehiculoActual]:
     """
-    Obtiene la última posición conocida de todos los vehículos activos.
+    Obtiene la última posición conocida de los vehículos en servicio.
 
-    Esta función delega en el repositorio de vehículos para obtener
-    la información más reciente de cada vehículo.
+    Esta función delega en el repositorio de vehículos y solo devuelve
+    los que reportaron en los últimos `vehiculo_vigencia_minutos`
+    (configuración), para no mostrar autobuses que ya terminaron servicio.
 
     Args:
         conn: Conexión activa a PostgreSQL.
 
     Returns:
         Lista de objetos VehiculoActual con la última posición conocida
-        de cada vehículo.
+        de cada vehículo con señal reciente.
 
     Example:
         >>> vehiculos = await obtener_vehiculos_para_mapa(conn)
@@ -81,7 +85,7 @@ async def obtener_vehiculos_para_mapa(
         'Autobús 1204: (19.467537, -99.140775)'
         'Autobús 1205: (19.467686, -99.140616)'
     """
-    return await get_todos_vehiculos(conn)
+    return await get_vehiculos_recientes(conn, settings.vehiculo_vigencia_minutos)
 
 
 async def obtener_rutas_para_mapa(
