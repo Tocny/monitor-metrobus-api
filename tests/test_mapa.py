@@ -112,10 +112,11 @@ async def test_vehiculos_no_se_cachean(client, conn):
     assert len(segunda.json()["features"]) == 1
 
 
-async def test_vehiculo_trae_la_hora_de_su_posicion(client, conn):
+async def test_vehiculo_trae_la_hora_de_su_posicion(client, conn, datos_base):
     """
     reportado_en es el timestamp del feed (cuándo reportó el autobús esa
-    posición) en ISO 8601 UTC con "Z", igual que detectado_en en los pasos.
+    posición) en ISO 8601 UTC, con el mismo formato que detectado_en: si un
+    paso y una posición son del mismo instante, las dos horas son el mismo texto.
     """
     hace_40_s = int(time.time()) - 40
     await conn.execute(
@@ -125,9 +126,17 @@ async def test_vehiculo_trae_la_hora_de_su_posicion(client, conn):
         """,
         hace_40_s,
     )
+    await conn.execute(
+        """
+        INSERT INTO pasos_registrados (estacion_id, route_id, vehicle_id, label, detectado_en)
+        VALUES ('est001', 'r001', 'v001', '100', to_timestamp($1))
+        """,
+        hace_40_s,
+    )
 
-    resp = await client.get("/mapa/vehiculos")
+    vehiculos = await client.get("/mapa/vehiculos")
+    paso = await client.get("/estaciones/est001/ultimo-paso?route_id=r001")
 
-    reportado_en = resp.json()["features"][0]["properties"]["reportado_en"]
-    assert reportado_en.endswith("Z")
+    reportado_en = vehiculos.json()["features"][0]["properties"]["reportado_en"]
     assert datetime.fromisoformat(reportado_en) == datetime.fromtimestamp(hace_40_s, tz=timezone.utc)
+    assert reportado_en == paso.json()["detectado_en"]
