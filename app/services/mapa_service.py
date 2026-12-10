@@ -19,7 +19,7 @@ Dependencias:
 
 import asyncpg
 
-from app.entities.estacion import Estacion
+from app.entities.estacion import EstacionEnMapa
 from app.entities.ruta import Ruta
 from app.entities.shape import ShapePunto
 from app.entities.vehiculo import VehiculoActual
@@ -34,19 +34,23 @@ settings = get_settings()
 
 async def obtener_estaciones_para_mapa(
     conn: asyncpg.Connection,
-) -> list[Estacion]:
+) -> list[EstacionEnMapa]:
     """
     Obtiene todas las estaciones disponibles para mostrar en el mapa.
 
     Esta función consulta directamente la tabla estaciones y devuelve
-    todas las estaciones con sus coordenadas. Es utilizada por el
-    endpoint de mapa para dibujar los marcadores de estaciones.
+    todas las estaciones con sus coordenadas y las rutas que pasan por
+    cada una (ruta_estaciones). Es utilizada por el endpoint de mapa para
+    dibujar los marcadores de estaciones.
+
+    Van ordenadas por stop_id para que la respuesta salga idéntica cada vez
+    que se arma y su ETag no cambie si los datos no cambiaron.
 
     Args:
         conn: Conexión activa a PostgreSQL.
 
     Returns:
-        Lista de objetos Estacion con todos los atributos..
+        Lista de objetos EstacionEnMapa.
 
     Example:
         >>> estaciones = await obtener_estaciones_para_mapa(conn)
@@ -56,8 +60,21 @@ async def obtener_estaciones_para_mapa(
         'Circuito L1: (19.462622, -143.867237)'
         'San Simón: (19.459519, -146.438168)'
     """
-    filas = await conn.fetch("SELECT stop_id, nombre, lat, lon FROM estaciones")
-    return [Estacion(**dict(f)) for f in filas]
+    filas = await conn.fetch(
+        """
+        SELECT e.stop_id, e.nombre, e.lat, e.lon,
+               COALESCE(
+                   array_agg(DISTINCT re.route_id ORDER BY re.route_id)
+                       FILTER (WHERE re.route_id IS NOT NULL),
+                   '{}'
+               ) AS route_ids
+        FROM estaciones e
+        LEFT JOIN ruta_estaciones re ON re.stop_id = e.stop_id
+        GROUP BY e.stop_id
+        ORDER BY e.stop_id
+        """
+    )
+    return [EstacionEnMapa(**dict(f)) for f in filas]
 
 
 async def obtener_vehiculos_para_mapa(
