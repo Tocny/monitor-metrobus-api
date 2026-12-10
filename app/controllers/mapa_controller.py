@@ -55,10 +55,11 @@ def _punto(lon: float, lat: float) -> list[float]:
 
 def _hora_utc(timestamp_unix: int) -> str:
     """
-    Timestamp UNIX → ISO 8601 en UTC con "Z" ("2026-12-10T04:21:12Z"), el
-    mismo formato con el que salen las horas de los pasos (detectado_en).
+    Timestamp UNIX → ISO 8601 en UTC ("2026-12-10T04:21:12+00:00"), el mismo
+    formato con el que salen las demás horas de la API (detectado_en de los
+    pasos, ultimo_ciclo de /health).
     """
-    return datetime.fromtimestamp(timestamp_unix, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(timestamp_unix, tz=timezone.utc).isoformat()
 
 
 TTL_CACHE_SEGUNDOS = 10 * 60
@@ -194,7 +195,7 @@ async def mapa_vehiculos(conn: asyncpg.Connection = Depends(get_db)):
                         "route_id": "19429",
                         "velocidad": 12.5,
                         "estacion_actual_id": "fa077f",
-                        "reportado_en": "2026-12-10T04:21:12Z"
+                        "reportado_en": "2026-12-10T04:21:12+00:00"
                     }
                 },
                 ...
