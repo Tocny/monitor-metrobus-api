@@ -26,6 +26,7 @@ import asyncpg
 import pytest
 from httpx import AsyncClient, ASGITransport
 
+from app.controllers.mapa_controller import limpiar_cache as limpiar_cache_mapa
 from app.core.config import get_settings
 from app.db.schema import get_sentencias
 from app.db.session import get_db
@@ -187,6 +188,9 @@ async def client(conn):
         yield conn
 
     app.dependency_overrides[get_db] = override_get_db
+    # El GeoJSON de estaciones y rutas se guarda en memoria: sin esto, un
+    # test vería el que armó otro con sus propios datos.
+    limpiar_cache_mapa()
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
