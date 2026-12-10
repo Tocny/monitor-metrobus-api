@@ -56,10 +56,10 @@ app = FastAPI(
 )
 
 # Compresión gzip de las respuestas de más de 500 bytes, si el cliente la
-# acepta (los navegadores siempre). El GeoJSON del mapa baja a 1/3-1/7 de su
-# tamaño: /mapa/vehiculos, que el frontend pide cada 30 s, de ~175 a ~27 KB.
-# Nivel 5 y no el 9 por defecto: con el GeoJSON de las rutas el 9 tarda ~180 ms
-# (bloqueando la API) para comprimir menos de 1% más.
+# acepta (los navegadores siempre). El GeoJSON del mapa baja a 1/5-1/8 de su
+# tamaño: /mapa/vehiculos, que el frontend pide cada 30 s, de ~163 a ~19 KB.
+# Nivel 5 y no el 9 por defecto: con el GeoJSON de las rutas el 9 tarda ~100 ms
+# (bloqueando la API) para comprimir ~1% más.
 # Va antes que los demás middlewares para quedar junto a los endpoints: el de
 # slowapi reenvía la respuesta en partes y, si gzip la recibiera así, la
 # trataría como streaming y comprimiría también las de menos de 500 bytes.

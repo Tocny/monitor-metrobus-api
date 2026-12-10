@@ -8,6 +8,8 @@ Permite obtener:
     - la posición actual de todos los vehículos como puntos.
     - los trazados de todas las rutas como líneas.
 
+Las coordenadas van redondeadas a PRECISION_COORDENADAS decimales.
+
 Dependencias:
     - FastAPI
     - asyncpg 
@@ -26,6 +28,19 @@ from app.services.mapa_service import (
 
 # Router con prefijo "/mapa"
 router = APIRouter(prefix="/mapa", tags=["mapa"])
+
+PRECISION_COORDENADAS = 7
+"""
+Decimales de las coordenadas del GeoJSON. 7 decimales son ~1 cm: no se nota
+ni con el zoom máximo de MapLibre (22, donde 1 pixel mide ~1.8 cm en la
+CDMX). El GTFS trae ~14 decimales (precisión de nanómetros, que es ruido del
+punto flotante) y con ellos las rutas pesaban el doble.
+"""
+
+
+def _punto(lon: float, lat: float) -> list[float]:
+    """Par [lon, lat] de GeoJSON, redondeado a PRECISION_COORDENADAS."""
+    return [round(lon, PRECISION_COORDENADAS), round(lat, PRECISION_COORDENADAS)]
 
 
 @router.get("/estaciones")
@@ -67,7 +82,7 @@ async def mapa_estaciones(conn: asyncpg.Connection = Depends(get_db)):
             "type": "Feature",
             "geometry": {
                 "type": "Point",
-                "coordinates": [e.lon, e.lat],
+                "coordinates": _punto(e.lon, e.lat),
             },
             "properties": {
                 "stop_id": e.stop_id,
@@ -123,7 +138,7 @@ async def mapa_vehiculos(conn: asyncpg.Connection = Depends(get_db)):
             "type": "Feature",
             "geometry": {
                 "type": "Point",
-                "coordinates": [v.lon, v.lat],
+                "coordinates": _punto(v.lon, v.lat),
             },
             "properties": {
                 "vehicle_id": v.vehicle_id,
@@ -186,7 +201,7 @@ async def mapa_rutas(conn: asyncpg.Connection = Depends(get_db)):
             "type": "Feature",
             "geometry": {
                 "type": "LineString",
-                "coordinates": [[p.lon, p.lat] for p in puntos],
+                "coordinates": [_punto(p.lon, p.lat) for p in puntos],
             },
             "properties": {
                 "route_id": route_id,

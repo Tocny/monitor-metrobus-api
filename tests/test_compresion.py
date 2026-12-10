@@ -2,7 +2,7 @@
 Tests de la compresión gzip de las respuestas.
 
 El frontend dibuja el mapa con los endpoints /mapa/*, que devuelven GeoJSON
-de decenas a cientos de KB; con gzip bajan a 1/3-1/7 de su tamaño.
+de decenas a cientos de KB; con gzip bajan a 1/5-1/8 de su tamaño.
 
 Se verifica que:
     - Las respuestas grandes llegan comprimidas si el cliente acepta gzip.
