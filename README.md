@@ -162,6 +162,16 @@ GET /mapa/rutas
 ```
 FeatureCollection de LineStrings (trazos de línea para dibujar el mapa.)
 
+Las respuestas de más de 500 bytes se mandan comprimidas con gzip cuando el
+cliente lo acepta (los navegadores lo hacen solos). Medido con el GTFS real
+y 835 vehículos simulados:
+
+| Endpoint | Sin comprimir | Con gzip |
+|---|---|---|
+| `/mapa/estaciones` | 59 KB | 12 KB |
+| `/mapa/vehiculos` | ~175 KB | ~27 KB |
+| `/mapa/rutas` | 905 KB | 272 KB |
+
 ### Salud del sistema
 ```
 GET /health 
@@ -251,6 +261,8 @@ api.tudominio.com {
 El proxy manda la IP real del usuario en `X-Forwarded-For` y la API la usa
 para el rate limit (100 peticiones por minuto por IP). Sin eso, todos los
 usuarios compartirían el límite como si fueran uno solo.
+
+El `Caddyfile` no necesita `encode`: la API ya comprime sus respuestas.
 
 ### Operación
 
