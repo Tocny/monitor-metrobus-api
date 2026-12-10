@@ -85,6 +85,18 @@ de cada una. Es el endpoint principal para el que se creó el proyecto.
 Cada ruta incluye `frecuencia_minutos`: el intervalo promedio entre
 autobuses en los últimos 30 minutos. Es `null` si en ese lapso no hubo
 pasos suficientes para calcularlo (por ejemplo, de noche).
+
+Cada ruta incluye también `proximo`: el próximo autobús de esa ruta en
+llegar a la estación, con su ETA (ver [ETA](#eta-próximo-autobús)). Es
+`null` si no hay ningún autobús en camino con datos recientes.
+```json
+"proximo": {
+  "vehicle_id": "69402",
+  "label": "1188",
+  "llega_en_minutos": 4.5,
+  "estaciones_restantes": 3
+}
+```
 ```
 http://localhost:8000/estaciones/319cb7/estado
 
@@ -274,6 +286,46 @@ corresponde al GPS del vehículo.
 - Si dos estaciones de la ruta quedan dentro del radio, se toma la más cercana.
 - Si el mismo vehículo vuelve a entrar a la misma estación y ruta en menos
   de 5 minutos, se descarta: suele ser ruido del GPS en el borde del radio.
+
+## ETA (próximo autobús)
+
+En el GTFS de Metrobús, cada sentido de cada servicio es una ruta distinta
+(`route_id`). Por ejemplo, "L01a01-1 indios verdes - dr. gálvez" y
+"L01a01-2 dr. gálvez - indios verdes" son dos rutas. Por eso el ETA se
+calcula por ruta, igual que el resto de `/estaciones/{stop_id}/estado`.
+
+1. **Tiempo de cada tramo.** Cada 5 minutos el worker mide cuánto tarda un
+   autobús de una estación a la siguiente: la mediana de los pasos
+   consecutivos de un mismo autobús en los últimos 60 minutos
+   (`ETA_VENTANA_MINUTOS`). Se descartan los pares de más de 20 minutos
+   (esperas en terminal). Un tramo sin pasos recientes conserva su último
+   valor, y uno que nunca se ha medido se estima con la distancia a 15 km/h.
+2. **ETA.** Para cada autobús vigente que ya pasó por una estación anterior
+   de la ruta (en los últimos 20 minutos), se suman los tramos que le
+   faltan y se estima lo que ya avanzó de dos formas: por el tiempo desde
+   su último paso y por la distancia según su GPS. Se toma la estimación
+   más conservadora. Así, un autobús detenido (tráfico, terminal, fuera de
+   servicio) no aparece "llegando" solo porque pasó el tiempo. Se muestra
+   el que llega primero.
+
+Precisión medida con pasos reales: cada predicción usa solo los 60 minutos
+anteriores, como en producción, y se compara con lo que el autobús tardó.
+
+| Estaciones antes | Tarda (mediana) | Error mediano | Error p90 |
+|---|---|---|---|
+| 1–2 | 2.8 min | 0.5 min | 1.5 min |
+| 3–5 | 8.0 min | 0.8 min | 2.5 min |
+| 6–10 | 15.8 min | 1.1 min | 3.4 min |
+| 11–20 | 27.2 min | 1.6 min | 4.3 min |
+
+Con datos reales, la consulta tarda ~8 ms y el endpoint completo ~15 ms.
+
+Límites:
+- Solo se consideran autobuses que ya van en la ruta. Uno que viene en el
+  sentido contrario y está por dar la vuelta en la terminal no aparece
+  hasta que pasa por la primera estación.
+- Una estación servida por varios servicios del mismo corredor muestra un
+  ETA por servicio, no uno combinado.
 
 ## Notas
 

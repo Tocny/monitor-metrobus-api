@@ -171,6 +171,10 @@ CREATE INDEX IF NOT EXISTS ix_pasos_registrados_estacion_ruta_fecha
     ON pasos_registrados (estacion_id, route_id, detectado_en DESC);
 COMMENT ON INDEX ix_pasos_registrados_estacion_ruta_fecha IS 'Índice para "los últimos pasos de una estación+ruta": lo usan el último paso, el historial, el estado de la estación, la poda por combinación y la verificación de re-entradas.';
 
+CREATE INDEX IF NOT EXISTS ix_pasos_registrados_vehiculo_fecha
+    ON pasos_registrados (vehicle_id, detectado_en DESC);
+COMMENT ON INDEX ix_pasos_registrados_vehiculo_fecha IS 'Índice para "la última estación por la que pasó un vehículo": lo usa el cálculo del ETA.';
+
 -- ----------------------------------------------------------------
 -- Tabla: shapes
 -- ----------------------------------------------------------------
@@ -211,6 +215,32 @@ COMMENT ON COLUMN frecuencias.estacion_id IS 'Identificador de la estación. Ref
 COMMENT ON COLUMN frecuencias.route_id IS 'Identificador de la ruta. Referencia a rutas.route_id.';
 COMMENT ON COLUMN frecuencias.intervalo_minutos IS 'Intervalo promedio entre vehículos, medido en minutos. NULL si aún no se ha calculado o no hay datos suficientes.';
 COMMENT ON COLUMN frecuencias.calculado_en IS 'Marca de tiempo con zona horaria que indica cuándo fue calculado o actualizado por última vez este valor.';
+
+-- ----------------------------------------------------------------
+-- Tabla: tiempos_tramo
+-- ----------------------------------------------------------------
+-- Cuánto tarda un autobús de una estación a la siguiente de su ruta.
+-- Una fila por tramo (route_id, estacion_origen). El worker la recalcula
+-- con la mediana de los pasos recientes. Los tramos sin pasos nuevos
+-- conservan su último valor. Es la base del ETA.
+CREATE TABLE IF NOT EXISTS tiempos_tramo (
+    route_id          TEXT NOT NULL REFERENCES rutas(route_id),
+    estacion_origen   TEXT NOT NULL REFERENCES estaciones(stop_id),
+    estacion_destino  TEXT NOT NULL REFERENCES estaciones(stop_id),
+    segundos          DOUBLE PRECISION NOT NULL,
+    muestras          INTEGER NOT NULL,
+    calculado_en      TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (route_id, estacion_origen)
+);
+
+COMMENT ON TABLE tiempos_tramo IS 'Tiempo típico entre una estación y la siguiente de cada ruta, medido con los pasos de un mismo autobús. Lo usa el cálculo del ETA.';
+
+COMMENT ON COLUMN tiempos_tramo.route_id IS 'Ruta (un sentido de un servicio) a la que pertenece el tramo.';
+COMMENT ON COLUMN tiempos_tramo.estacion_origen IS 'Estación donde empieza el tramo.';
+COMMENT ON COLUMN tiempos_tramo.estacion_destino IS 'Estación siguiente en el orden de la ruta (ruta_estaciones.orden + 1).';
+COMMENT ON COLUMN tiempos_tramo.segundos IS 'Mediana de segundos entre el paso por el origen y el paso por el destino. Incluye el tiempo detenido en la estación de origen.';
+COMMENT ON COLUMN tiempos_tramo.muestras IS 'Cuántos recorridos del tramo se usaron en el último cálculo.';
+COMMENT ON COLUMN tiempos_tramo.calculado_en IS 'Última vez que el tramo tuvo pasos para recalcularse.';
 
 -- ----------------------------------------------------------------
 -- Tabla: estado_worker

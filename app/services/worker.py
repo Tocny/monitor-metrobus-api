@@ -47,6 +47,7 @@ from app.repositories.pasos_repository import insertar_paso
 from app.repositories.vehiculos_repository import get_vehiculo, upsert_vehiculo
 from app.services.geo import distancia_metros
 from app.services.metrobus_client import obtener_vehiculos_actuales
+from app.services.eta_service import recalcular_tiempos_tramo
 from app.services.frecuencias_service import recalcular_frecuencias
 
 logger = logging.getLogger(__name__)
@@ -241,10 +242,11 @@ async def _loop_polling() -> None:
 
 async def _loop_frecuencias() -> None:
     """
-    Bucle del worker de frecuencias.
+    Bucle del worker de frecuencias y tiempos de tramo.
 
     Se ejecuta en segundo plano y recalcula periódicamente las frecuencias
-    promedio de paso para todas las combinaciones estación-ruta.
+    promedio de paso para todas las combinaciones estación-ruta, y el tiempo
+    de cada tramo entre estaciones (la base del ETA).
     El intervalo entre cálculos y la ventana de tiempo de análisis se
     toman de la configuración (settings).
 
@@ -252,6 +254,7 @@ async def _loop_frecuencias() -> None:
         1. Espera el intervalo de cálculo (en segundos).
         2. Adquiere una conexión del pool.
         3. Llama a recalcular_frecuencias() con la ventana de análisis.
+        4. Llama a recalcular_tiempos_tramo().
         5. Vuelve a esperar y repite.
 
     Esta función está  para ejecutarse como una tarea asíncrona
@@ -277,15 +280,16 @@ async def _loop_frecuencias() -> None:
         try:
             # Adquirir una conexión del pool (contexto async with)
             async with pool.acquire() as conn:
-                # Ejecutar el recálculo de frecuencias
+                # Ejecutar el recálculo de frecuencias y tiempos de tramo
                 await recalcular_frecuencias(conn, intervalo_analisis)
+                await recalcular_tiempos_tramo(conn)
 
             logger.debug(
-                "Frecuencias recalculadas (ventana: %d min).", intervalo_analisis
+                "Frecuencias y tiempos de tramo recalculados (ventana: %d min).", intervalo_analisis
             )
 
         except Exception as e:
-            logger.error("Error al recalcular frecuencias: %s", e)
+            logger.error("Error al recalcular frecuencias y tiempos de tramo: %s", e)
 
 # API
 
