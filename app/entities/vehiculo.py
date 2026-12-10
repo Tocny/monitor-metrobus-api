@@ -38,7 +38,9 @@ class Vehiculo(BaseModel):
             vehículo
         lat: Latitud en grados decimales.
         lon: Longitud en grados decimales.
-        velocidad: Velocidad del vehículo en m/s.
+        velocidad: Velocidad del vehículo en km/h, tal como la manda SONDA
+            (GTFS-RT la define en m/s, pero los valores del feed solo tienen
+            sentido en km/h; ver metrobus_client).
         timestamp: Timestamp UNIX de la posición reportada por el feed. 
             Es el momento en que el vehículo reportó su posición.
 
@@ -83,7 +85,7 @@ class VehiculoActual(BaseModel):
         route_id: Identificador de la ruta .
         lat: Latitud en grados decimales de la última posición reportada.
         lon: Longitud en grados decimales de la última posición reportada.
-        velocidad: Velocidad en m/s
+        velocidad: Velocidad en km/h (ver Vehiculo).
         feed_timestamp: Timestamp UNIX de la posición reportada.
         estacion_actual_id: Identificador de la estación en cuyo radio
             se encuentra el vehículo. Es None si el vehículo está en

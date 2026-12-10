@@ -239,6 +239,10 @@ async def obtener_vehiculos_actuales() -> list[Vehiculo]:
             route_id=v.trip.route_id or None,
             lat=v.position.latitude,
             lon=v.position.longitude,
+            # GTFS-RT define speed en m/s, pero SONDA la manda en km/h: en una
+            # muestra del feed, los autobuses en movimiento iban a una mediana
+            # de 26 y un máximo de 58 (en m/s serían 94 y 209 km/h). Se guarda
+            # tal cual, en km/h.
             velocidad=v.position.speed if v.position.HasField("speed") else None,
             timestamp=v.timestamp,
         ))

@@ -119,7 +119,7 @@ COMMENT ON COLUMN vehiculos_actuales.label IS 'Número visible del camión (ej. 
 COMMENT ON COLUMN vehiculos_actuales.route_id IS 'ID de la ruta que está cubriendo actualmente (vehicle.trip.route_id). Enlaza con rutas.route_id.';
 COMMENT ON COLUMN vehiculos_actuales.lat IS 'Última latitud reportada por el feed (grados decimales).';
 COMMENT ON COLUMN vehiculos_actuales.lon IS 'Última longitud reportada por el feed (grados decimales).';
-COMMENT ON COLUMN vehiculos_actuales.velocidad IS 'Velocidad del vehículo en m/s (si el feed la proporciona). Puede ser NULL.';
+COMMENT ON COLUMN vehiculos_actuales.velocidad IS 'Velocidad del vehículo en km/h, tal como la manda SONDA (si el feed la proporciona). Puede ser NULL.';
 COMMENT ON COLUMN vehiculos_actuales.feed_timestamp IS 'Timestamp UNIX (segundos desde 1970) que el feed reporta para esta posición. Es el momento en que se tomó la medición.';
 COMMENT ON COLUMN vehiculos_actuales.estacion_actual_id IS 'ID de la estación más cercana según la última lectura. Se calcula al procesar el feed (no viene directamente). Puede ser NULL si el vehículo está entre estaciones.';
 COMMENT ON COLUMN vehiculos_actuales.actualizado_en IS 'Momento en que se actualizó este registro en la base de datos (TIMESTAMPTZ). Útil para saber la frescura de los datos.';
