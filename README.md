@@ -85,6 +85,18 @@ de cada una. Es el endpoint principal para el que se creó el proyecto.
 Cada ruta incluye `frecuencia_minutos`: el intervalo promedio entre
 autobuses en los últimos 30 minutos. Es `null` si en ese lapso no hubo
 pasos suficientes para calcularlo (por ejemplo, de noche).
+
+Cada ruta incluye también `proximo`: el próximo autobús de esa ruta en
+llegar a la estación, con su ETA (ver [ETA](#eta-próximo-autobús)). Es
+`null` si no hay ningún autobús en camino con datos recientes.
+```json
+"proximo": {
+  "vehicle_id": "69402",
+  "label": "1188",
+  "llega_en_minutos": 4.5,
+  "estaciones_restantes": 3
+}
+```
 ```
 http://localhost:8000/estaciones/319cb7/estado
 
@@ -157,10 +169,42 @@ GET /mapa/vehiculos
 ```
 FeatureCollection de puntos (posiciones de vehiculos en tiempo real)
 
+Propiedades de cada vehículo:
+
+| Campo | Qué es |
+|---|---|
+| `vehicle_id` | Identificador del vehículo en el feed |
+| `label` | Número visible del autobús |
+| `route_id` | Ruta que recorre; `null` si no tiene viaje asignado (en una muestra del feed, ~1 de cada 4, casi todos detenidos) |
+| `velocidad` | En **km/h**, tal como la manda SONDA (GTFS-RT la define en m/s, pero el feed no la sigue) |
+| `estacion_actual_id` | Estación en cuyo radio está; `null` si va entre estaciones |
+| `reportado_en` | Hora (UTC) en que el autobús reportó esa posición, p. ej. `"2026-12-10T04:21:12Z"` |
+
 ```
 GET /mapa/rutas      
 ```
 FeatureCollection de LineStrings (trazos de línea para dibujar el mapa.)
+
+Para que el mapa cargue ligero:
+
+- **Compresión:** las respuestas de más de 500 bytes se mandan con gzip
+  cuando el cliente lo acepta (los navegadores lo hacen solos).
+- **Coordenadas con 7 decimales** (~1 cm): no se nota ni con el zoom máximo
+  de MapLibre (22, donde 1 pixel mide ~1.8 cm).
+- **Caché de estaciones y rutas:** solo cambian al recargar el GTFS, así que
+  la API las guarda en memoria (las vuelve a armar cada 10 minutos) y las
+  manda con `ETag` y `Cache-Control: no-cache`. El navegador las guarda y en
+  cada visita pregunta si cambiaron; si no, la API responde `304` sin cuerpo.
+  El frontend no tiene que hacer nada: `fetch` lo maneja solo.
+- `/mapa/vehiculos` no se cachea: cambia cada 30 segundos.
+
+Medido con el GTFS real y 835 vehículos simulados:
+
+| Endpoint | Sin comprimir | Con gzip | Si el navegador ya lo tiene |
+|---|---|---|---|
+| `/mapa/estaciones` | 54 KB | 8.6 KB | 304, 0 KB |
+| `/mapa/vehiculos` | ~163 KB | ~19 KB | (no aplica) |
+| `/mapa/rutas` | 593 KB | 120 KB | 304, 0 KB |
 
 ### Salud del sistema
 ```
@@ -217,6 +261,8 @@ docker compose -f docker-compose.prod.yml up -d --build
 # 3. Cargar el GTFS estático (la primera vez, y cuando el Metrobús lo actualice)
 docker compose -f docker-compose.prod.yml cp ./Metrobus_GTFS_ESTATICO.zip api:/tmp/gtfs.zip
 docker compose -f docker-compose.prod.yml exec api python -m scripts.cargar_gtfs_estatico /tmp/gtfs.zip
+#    El mapa muestra las estaciones y rutas nuevas en máximo 10 minutos;
+#    para verlas de inmediato: docker compose -f docker-compose.prod.yml restart api
 
 # 4. Verificar: "status": "ok" y "environment": "production"
 curl http://127.0.0.1:8000/health
@@ -252,6 +298,8 @@ El proxy manda la IP real del usuario en `X-Forwarded-For` y la API la usa
 para el rate limit (100 peticiones por minuto por IP). Sin eso, todos los
 usuarios compartirían el límite como si fueran uno solo.
 
+El `Caddyfile` no necesita `encode`: la API ya comprime sus respuestas.
+
 ### Operación
 
 - **Actualizar:** `git pull && docker compose -f docker-compose.prod.yml up -d --build`.
@@ -274,6 +322,46 @@ corresponde al GPS del vehículo.
 - Si dos estaciones de la ruta quedan dentro del radio, se toma la más cercana.
 - Si el mismo vehículo vuelve a entrar a la misma estación y ruta en menos
   de 5 minutos, se descarta: suele ser ruido del GPS en el borde del radio.
+
+## ETA (próximo autobús)
+
+En el GTFS de Metrobús, cada sentido de cada servicio es una ruta distinta
+(`route_id`). Por ejemplo, "L01a01-1 indios verdes - dr. gálvez" y
+"L01a01-2 dr. gálvez - indios verdes" son dos rutas. Por eso el ETA se
+calcula por ruta, igual que el resto de `/estaciones/{stop_id}/estado`.
+
+1. **Tiempo de cada tramo.** Cada 5 minutos el worker mide cuánto tarda un
+   autobús de una estación a la siguiente: la mediana de los pasos
+   consecutivos de un mismo autobús en los últimos 60 minutos
+   (`ETA_VENTANA_MINUTOS`). Se descartan los pares de más de 20 minutos
+   (esperas en terminal). Un tramo sin pasos recientes conserva su último
+   valor, y uno que nunca se ha medido se estima con la distancia a 15 km/h.
+2. **ETA.** Para cada autobús vigente que ya pasó por una estación anterior
+   de la ruta (en los últimos 20 minutos), se suman los tramos que le
+   faltan y se estima lo que ya avanzó de dos formas: por el tiempo desde
+   su último paso y por la distancia según su GPS. Se toma la estimación
+   más conservadora. Así, un autobús detenido (tráfico, terminal, fuera de
+   servicio) no aparece "llegando" solo porque pasó el tiempo. Se muestra
+   el que llega primero.
+
+Precisión medida con pasos reales: cada predicción usa solo los 60 minutos
+anteriores, como en producción, y se compara con lo que el autobús tardó.
+
+| Estaciones antes | Tarda (mediana) | Error mediano | Error p90 |
+|---|---|---|---|
+| 1–2 | 2.8 min | 0.5 min | 1.5 min |
+| 3–5 | 8.0 min | 0.8 min | 2.5 min |
+| 6–10 | 15.8 min | 1.1 min | 3.4 min |
+| 11–20 | 27.2 min | 1.6 min | 4.3 min |
+
+Con datos reales, la consulta tarda ~8 ms y el endpoint completo ~15 ms.
+
+Límites:
+- Solo se consideran autobuses que ya van en la ruta. Uno que viene en el
+  sentido contrario y está por dar la vuelta en la terminal no aparece
+  hasta que pasa por la primera estación.
+- Una estación servida por varios servicios del mismo corredor muestra un
+  ETA por servicio, no uno combinado.
 
 ## Notas
 

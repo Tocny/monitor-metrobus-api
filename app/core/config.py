@@ -41,7 +41,6 @@ class Settings(BaseSettings):
         metrobus_api_login_url: Endpoint de validación de SONDA
         metrobus_api_usuario: Usuario para la API de SONDA.
         metrobus_api_senha: Contraseña para la API de SONDA.
-        mapbox_token: Token público de Mapbox.
         database_url: Cadena de conexión a PostgreSQL.
         polling_interval_seconds: Intervalo de actualización del feed en segundos.
         station_radius_meters: Radio para detectar que un vehículo está en una estación.
@@ -101,12 +100,6 @@ class Settings(BaseSettings):
     metrobus_api_senha: str = Field(default="", repr=False)
     """Contraseña para la API de SONDA."""
 
-    #  Mapbox 
-    mapbox_token: str = Field(default="", repr=False)
-    """
-    Token público de Mapbox para el mapa.
-    """
-
     # Base de datos (PostgreSQL + PostGIS, asyncpg) 
     database_url: str = Field(
         default="",
@@ -153,9 +146,20 @@ class Settings(BaseSettings):
 
     frecuencia_intervalo_calculo_minutos: int = Field(
         default=5,
-        description="Cada cuántos minutos el worker recalcula las frecuencias",
+        description="Cada cuántos minutos el worker recalcula las frecuencias y los tiempos de tramo",
     )
     '''Cada cuantos minutos se recalcula la frecuencia'''
+
+    # --- ETA ---
+    eta_ventana_minutos: int = Field(
+        default=60,
+        description="Ventana de pasos recientes con la que se mide el tiempo de cada tramo",
+    )
+    """
+    Minutos de pasos recientes con los que se mide cuánto tarda cada tramo.
+    En un backtest con pasos reales, 60 min dio un error un poco menor que
+    30 min y dejó menos tramos sin medir.
+    """
 
 @lru_cache
 def get_settings() -> Settings:
