@@ -27,7 +27,7 @@ services:
     environment:
       ENVIRONMENT: production
       # Uvicorn solo toma la IP del cliente de X-Forwarded-For si la petición
-      # viene de estas IPs; sin esto, el rate limit (100/min por IP) trataría a
+      # viene de estas IPs; sin esto, el rate limit (100/min por IP en cada URL) trataría a
       # todos los usuarios como uno solo: el proxy. Confiar en todas es seguro
       # porque el puerto solo escucha en 127.0.0.1 (solo el proxy llega).
       FORWARDED_ALLOW_IPS: "*"

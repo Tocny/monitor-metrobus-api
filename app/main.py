@@ -30,7 +30,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Rate limiter de todos los endpoints: 100 peticiones por minuto por IP
+# Rate limiter: 100 peticiones por minuto por IP en cada URL. Con
+# default_limits, slowapi lleva un contador por path: /estaciones/a/estado y
+# /estaciones/b/estado cuentan aparte; los parámetros de query no.
 limiter = Limiter(key_func=get_remote_address, default_limits=["100/minute"])
 
 
