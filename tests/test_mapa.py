@@ -9,9 +9,11 @@ Se verifica que:
     - Se sirven desde memoria hasta que vence TTL_CACHE_SEGUNDOS; al
       vencer reflejan los cambios de la BD, con otro ETag.
     - Los vehículos no se cachean.
+    - Cada vehículo trae la hora de su posición (reportado_en) en UTC.
 """
 
 import time
+from datetime import datetime, timezone
 
 from app.controllers import mapa_controller
 
@@ -108,3 +110,24 @@ async def test_vehiculos_no_se_cachean(client, conn):
     assert "etag" not in segunda.headers
     assert len(primera.json()["features"]) == 0
     assert len(segunda.json()["features"]) == 1
+
+
+async def test_vehiculo_trae_la_hora_de_su_posicion(client, conn):
+    """
+    reportado_en es el timestamp del feed (cuándo reportó el autobús esa
+    posición) en ISO 8601 UTC con "Z", igual que detectado_en en los pasos.
+    """
+    hace_40_s = int(time.time()) - 40
+    await conn.execute(
+        """
+        INSERT INTO vehiculos_actuales (vehicle_id, label, route_id, lat, lon, feed_timestamp)
+        VALUES ('v001', '100', 'r001', 19.4284, -99.1677, $1)
+        """,
+        hace_40_s,
+    )
+
+    resp = await client.get("/mapa/vehiculos")
+
+    reportado_en = resp.json()["features"][0]["properties"]["reportado_en"]
+    assert reportado_en.endswith("Z")
+    assert datetime.fromisoformat(reportado_en) == datetime.fromtimestamp(hace_40_s, tz=timezone.utc)

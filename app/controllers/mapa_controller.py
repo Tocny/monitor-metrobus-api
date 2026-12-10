@@ -24,6 +24,7 @@ import hashlib
 import json
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 
 import asyncpg
 from fastapi import APIRouter, Depends, Request, Response
@@ -50,6 +51,14 @@ punto flotante) y con ellos las rutas pesaban el doble.
 def _punto(lon: float, lat: float) -> list[float]:
     """Par [lon, lat] de GeoJSON, redondeado a PRECISION_COORDENADAS."""
     return [round(lon, PRECISION_COORDENADAS), round(lat, PRECISION_COORDENADAS)]
+
+
+def _hora_utc(timestamp_unix: int) -> str:
+    """
+    Timestamp UNIX → ISO 8601 en UTC con "Z" ("2026-12-10T04:21:12Z"), el
+    mismo formato con el que salen las horas de los pasos (detectado_en).
+    """
+    return datetime.fromtimestamp(timestamp_unix, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 TTL_CACHE_SEGUNDOS = 10 * 60
@@ -161,6 +170,8 @@ async def mapa_vehiculos(conn: asyncpg.Connection = Depends(get_db)):
     de polling).
 
     Cada feature representa un vehículo con su geometría y propiedades relevantes.
+    `reportado_en` es la hora (UTC) en que el autobús reportó esa posición:
+    sirve para mostrar hace cuánto se actualizó o atenuar los de señal vieja.
 
     Args:
         conn: Conexión a la base de datos.
@@ -182,7 +193,8 @@ async def mapa_vehiculos(conn: asyncpg.Connection = Depends(get_db)):
                         "label": "1203",
                         "route_id": "19429",
                         "velocidad": 12.5,
-                        "estacion_actual_id": "fa077f"
+                        "estacion_actual_id": "fa077f",
+                        "reportado_en": "2026-12-10T04:21:12Z"
                     }
                 },
                 ...
@@ -203,6 +215,7 @@ async def mapa_vehiculos(conn: asyncpg.Connection = Depends(get_db)):
                 "route_id": v.route_id,
                 "velocidad": v.velocidad,
                 "estacion_actual_id": v.estacion_actual_id,
+                "reportado_en": _hora_utc(v.feed_timestamp),
             },
         }
         for v in vehiculos
