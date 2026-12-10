@@ -169,6 +169,17 @@ GET /mapa/vehiculos
 ```
 FeatureCollection de puntos (posiciones de vehiculos en tiempo real)
 
+Propiedades de cada vehículo:
+
+| Campo | Qué es |
+|---|---|
+| `vehicle_id` | Identificador del vehículo en el feed |
+| `label` | Número visible del autobús |
+| `route_id` | Ruta que recorre; `null` si no tiene viaje asignado (en una muestra del feed, ~1 de cada 4, casi todos detenidos) |
+| `velocidad` | En **km/h**, tal como la manda SONDA (GTFS-RT la define en m/s, pero el feed no la sigue) |
+| `estacion_actual_id` | Estación en cuyo radio está; `null` si va entre estaciones |
+| `reportado_en` | Hora (UTC) en que el autobús reportó esa posición, p. ej. `"2026-12-10T04:21:12Z"` |
+
 ```
 GET /mapa/rutas      
 ```
