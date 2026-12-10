@@ -174,6 +174,27 @@ GET /mapa/rutas
 ```
 FeatureCollection de LineStrings (trazos de línea para dibujar el mapa.)
 
+Para que el mapa cargue ligero:
+
+- **Compresión:** las respuestas de más de 500 bytes se mandan con gzip
+  cuando el cliente lo acepta (los navegadores lo hacen solos).
+- **Coordenadas con 7 decimales** (~1 cm): no se nota ni con el zoom máximo
+  de MapLibre (22, donde 1 pixel mide ~1.8 cm).
+- **Caché de estaciones y rutas:** solo cambian al recargar el GTFS, así que
+  la API las guarda en memoria (las vuelve a armar cada 10 minutos) y las
+  manda con `ETag` y `Cache-Control: no-cache`. El navegador las guarda y en
+  cada visita pregunta si cambiaron; si no, la API responde `304` sin cuerpo.
+  El frontend no tiene que hacer nada: `fetch` lo maneja solo.
+- `/mapa/vehiculos` no se cachea: cambia cada 30 segundos.
+
+Medido con el GTFS real y 835 vehículos simulados:
+
+| Endpoint | Sin comprimir | Con gzip | Si el navegador ya lo tiene |
+|---|---|---|---|
+| `/mapa/estaciones` | 54 KB | 8.6 KB | 304, 0 KB |
+| `/mapa/vehiculos` | ~163 KB | ~19 KB | (no aplica) |
+| `/mapa/rutas` | 593 KB | 120 KB | 304, 0 KB |
+
 ### Salud del sistema
 ```
 GET /health 
@@ -229,6 +250,8 @@ docker compose -f docker-compose.prod.yml up -d --build
 # 3. Cargar el GTFS estático (la primera vez, y cuando el Metrobús lo actualice)
 docker compose -f docker-compose.prod.yml cp ./Metrobus_GTFS_ESTATICO.zip api:/tmp/gtfs.zip
 docker compose -f docker-compose.prod.yml exec api python -m scripts.cargar_gtfs_estatico /tmp/gtfs.zip
+#    El mapa muestra las estaciones y rutas nuevas en máximo 10 minutos;
+#    para verlas de inmediato: docker compose -f docker-compose.prod.yml restart api
 
 # 4. Verificar: "status": "ok" y "environment": "production"
 curl http://127.0.0.1:8000/health
@@ -263,6 +286,8 @@ api.tudominio.com {
 El proxy manda la IP real del usuario en `X-Forwarded-For` y la API la usa
 para el rate limit (100 peticiones por minuto por IP). Sin eso, todos los
 usuarios compartirían el límite como si fueran uno solo.
+
+El `Caddyfile` no necesita `encode`: la API ya comprime sus respuestas.
 
 ### Operación
 

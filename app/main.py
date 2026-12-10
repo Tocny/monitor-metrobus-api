@@ -9,6 +9,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.middleware import SlowAPIMiddleware
@@ -53,6 +54,16 @@ app = FastAPI(
     redoc_url=None if es_produccion else "/redoc",
     openapi_url=None if es_produccion else "/openapi.json",
 )
+
+# Compresión gzip de las respuestas de más de 500 bytes, si el cliente la
+# acepta (los navegadores siempre). El GeoJSON del mapa baja a 1/5-1/8 de su
+# tamaño: /mapa/vehiculos, que el frontend pide cada 30 s, de ~163 a ~19 KB.
+# Nivel 5 y no el 9 por defecto: con el GeoJSON de las rutas el 9 tarda ~100 ms
+# (bloqueando la API) para comprimir ~1% más.
+# Va antes que los demás middlewares para quedar junto a los endpoints: el de
+# slowapi reenvía la respuesta en partes y, si gzip la recibiera así, la
+# trataría como streaming y comprimiría también las de menos de 500 bytes.
+app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
 
 # Config rate limiter
 app.state.limiter = limiter
