@@ -213,6 +213,26 @@ COMMENT ON COLUMN frecuencias.intervalo_minutos IS 'Intervalo promedio entre veh
 COMMENT ON COLUMN frecuencias.calculado_en IS 'Marca de tiempo con zona horaria que indica cuándo fue calculado o actualizado por última vez este valor.';
 
 -- ----------------------------------------------------------------
+-- Tabla: estado_worker
+-- ----------------------------------------------------------------
+-- Resultado del último ciclo exitoso del worker de polling. Una sola
+-- fila (id = 1) que se sobreescribe cada ciclo. El worker corre en su
+-- propio proceso, así que /health la lee para saber si sigue vivo.
+CREATE TABLE IF NOT EXISTS estado_worker (
+    id                       INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    ultimo_ciclo             TIMESTAMPTZ NOT NULL,
+    vehiculos                INTEGER NOT NULL,
+    duracion_ciclo_segundos  DOUBLE PRECISION NOT NULL
+);
+
+COMMENT ON TABLE estado_worker IS 'Último ciclo exitoso del worker de polling (una sola fila). La escribe el worker y la lee /health, que corren en procesos distintos.';
+
+COMMENT ON COLUMN estado_worker.id IS 'Siempre 1. El CHECK garantiza que la tabla tenga como máximo una fila.';
+COMMENT ON COLUMN estado_worker.ultimo_ciclo IS 'Momento (UTC) en que terminó el último ciclo que descargó y procesó el feed.';
+COMMENT ON COLUMN estado_worker.vehiculos IS 'Vehículos que traía el feed en ese ciclo.';
+COMMENT ON COLUMN estado_worker.duracion_ciclo_segundos IS 'Cuánto tardó ese ciclo, en segundos.';
+
+-- ----------------------------------------------------------------
 -- La base de datos.
 -- ----------------------------------------------------------------
 COMMENT ON DATABASE metrobus IS 'Base de datos del proyecto Monitor Metrobús. Contiene datos estáticos (rutas, estaciones) y dinámicos (vehículos en tiempo real, pasos registrados). Usa PostGIS para cálculos geográficos.';

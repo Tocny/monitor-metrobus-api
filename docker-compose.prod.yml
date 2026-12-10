@@ -1,0 +1,73 @@
+# Despliegue en producción (un servidor con Docker):
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Diferencias con docker-compose.yml (desarrollo):
+#   - Sin --reload ni volúmenes con el código: corre lo que se construyó en la imagen.
+#   - ENVIRONMENT=production: sin /docs y CORS solo para CORS_ORIGINS.
+#   - La base de datos no se publica fuera de Docker.
+#   - La API se publica solo en 127.0.0.1: delante va un proxy con HTTPS (ver README).
+#   - Logs con rotación, para que no llenen el disco.
+#
+# Usa el mismo .env que desarrollo (ver .env.example).
+
+name: monitor-metrobus-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  api:
+    build: .
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      # Uvicorn solo toma la IP del cliente de X-Forwarded-For si la petición
+      # viene de estas IPs; sin esto, el rate limit (100/min por IP) trataría a
+      # todos los usuarios como uno solo: el proxy. Confiar en todas es seguro
+      # porque el puerto solo escucha en 127.0.0.1 (solo el proxy llega).
+      FORWARDED_ALLOW_IPS: "*"
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  # Polling del feed y frecuencias. Una sola instancia: no escalar.
+  worker:
+    build: .
+    command: python -m app.worker_main
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - metrobus_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  metrobus_db_data:

@@ -15,7 +15,9 @@ Flujo principal:
        (vía vehiculos_repository).
     5. Espera 30 segundos y repite.
 
-El worker se ejecuta como una tarea asíncrona en segundo plano.
+El worker corre en su propio proceso (app/worker_main.py), separado de la
+API. Dentro de ese proceso, el polling y las frecuencias son dos tareas
+asíncronas.
 
 Dependencias:
     - app.services.metrobus_client: Descarga y parsea el feed GTFS-RT.
@@ -33,9 +35,14 @@ import asyncpg
 
 from app.core.config import get_settings
 from app.db.session import get_pool
+from app.entities.estado_worker import EstadoWorker
 from app.entities.paso import PasoRegistrado
 from app.entities.vehiculo import VehiculoActual
 from app.repositories.estaciones_repository import get_estaciones_de_ruta
+from app.repositories.estado_worker_repository import (
+    get_estado_worker,
+    guardar_estado_worker,
+)
 from app.repositories.pasos_repository import insertar_paso
 from app.repositories.vehiculos_repository import get_vehiculo, upsert_vehiculo
 from app.services.geo import distancia_metros
@@ -50,14 +57,6 @@ _worker_frecuencias_task: asyncio.Task | None = None
 """
 Referencia a las tareas asíncrona de los workers, para poder cancelarlas
 limpiamente al apagar la aplicación.
-"""
-
-_ultimo_ciclo_ok: datetime | None = None
-_vehiculos_ultimo_ciclo: int = 0
-_duracion_ultimo_ciclo: float | None = None
-"""
-Resultado del último ciclo de polling que terminó bien (el feed se descargó
-y se procesó). Lo consulta /health a través de estado_polling().
 """
 
 
@@ -98,13 +97,6 @@ async def _detectar_paso(
     if not route_id:
         return
 
-    # Una posición vieja no sirve para detectar ni para fechar un paso:
-    # puede ser un autobús que dejó de reportar o un GPS con el reloj
-    # desfasado (en los datos reales hay posiciones fechadas en el año 2000).
-    antiguedad_segundos = datetime.now(timezone.utc).timestamp() - vehiculo_nuevo.feed_timestamp
-    if antiguedad_segundos > settings.vehiculo_vigencia_minutos * 60:
-        return
-
     # Cargar estaciones de la ruta
     if route_id not in cache_estaciones:
         cache_estaciones[route_id] = await get_estaciones_de_ruta(conn, route_id)
@@ -134,6 +126,15 @@ async def _detectar_paso(
 
     # Transición FUERA -> DENTRO: paso confirmado
     if estacion_actual_id and estacion_anterior_id != estacion_actual_id:
+        # Una posición vieja no sirve para fechar un paso: puede ser un autobús
+        # que dejó de reportar o un GPS con el reloj desfasado (en los datos
+        # reales hay posiciones fechadas en el año 2000). La estación actual sí
+        # se actualiza arriba aunque la posición sea vieja: si se dejara en None,
+        # al volver a reportar desde la misma estación se registraría un paso falso.
+        antiguedad_segundos = datetime.now(timezone.utc).timestamp() - vehiculo_nuevo.feed_timestamp
+        if antiguedad_segundos > settings.vehiculo_vigencia_minutos * 60:
+            return
+
         paso = PasoRegistrado(
             estacion_id=estacion_actual_id,
             route_id=route_id,
@@ -163,12 +164,12 @@ async def _ciclo_polling(pool: asyncpg.Pool) -> None:
     Si se registra un error, se aborta el ciclo (no se procesan vehículos
     hasta la siguiente iteración).
 
-    Si el ciclo termina bien, actualiza el estado que expone estado_polling().
+    Si el ciclo termina bien, guarda su resultado en la tabla estado_worker
+    (lo lee /health a través de estado_polling()).
 
     Args:
         pool: Pool de conexiones a PostgreSQL.
     """
-    global _ultimo_ciclo_ok, _vehiculos_ultimo_ciclo, _duracion_ultimo_ciclo
     inicio = time.monotonic()
 
     try:
@@ -198,13 +199,17 @@ async def _ciclo_polling(pool: asyncpg.Pool) -> None:
             except Exception as e:
                 logger.error("Error procesando vehiculo %s: %s", v.vehicle_id, e)
 
-    _ultimo_ciclo_ok = datetime.now(timezone.utc)
-    _vehiculos_ultimo_ciclo = len(vehiculos)
-    _duracion_ultimo_ciclo = time.monotonic() - inicio
+        estado = EstadoWorker(
+            ultimo_ciclo=datetime.now(timezone.utc),
+            vehiculos=len(vehiculos),
+            duracion_ciclo_segundos=time.monotonic() - inicio,
+        )
+        await guardar_estado_worker(conn, estado)
+
     logger.debug(
         "Ciclo completado: %d vehiculos procesados en %.2fs.",
-        _vehiculos_ultimo_ciclo,
-        _duracion_ultimo_ciclo,
+        estado.vehiculos,
+        estado.duracion_ciclo_segundos,
     )
 
 
@@ -225,7 +230,13 @@ async def _loop_polling() -> None:
         settings.station_radius_meters,
     )
     while True:
-        await _ciclo_polling(pool)
+        try:
+            await _ciclo_polling(pool)
+        except Exception:
+            # Sin esto, un error fuera del manejo por vehículo (p. ej. que
+            # Postgres se reinicie y pool.acquire() falle) terminaba la tarea
+            # y el worker quedaba detenido sin avisar.
+            logger.exception("Error inesperado en el ciclo de polling")
         await asyncio.sleep(settings.polling_interval_seconds)
 
 async def _loop_frecuencias() -> None:
@@ -278,13 +289,16 @@ async def _loop_frecuencias() -> None:
 
 # API
 
-def estado_polling() -> dict:
+def _resumir_estado(estado: EstadoWorker | None) -> dict:
     """
-    Resume la salud del worker de polling para el endpoint /health.
+    Convierte el último ciclo guardado en el resumen que muestra /health.
 
-    Se considera que funciona (ok=True) si su último ciclo exitoso terminó
-    hace menos de 3 intervalos de polling. Eso tolera un ciclo fallido
-    aislado (p. ej. un timeout de SONDA), pero no dos seguidos.
+    Se considera que el worker funciona (ok=True) si su último ciclo exitoso
+    terminó hace menos de 3 intervalos de polling. Eso tolera un ciclo
+    fallido aislado (p. ej. un timeout de SONDA), pero no dos seguidos.
+
+    Args:
+        estado: Último ciclo exitoso, o None si no hay ninguno.
 
     Returns:
         Diccionario con:
@@ -294,30 +308,49 @@ def estado_polling() -> dict:
             - vehiculos: Vehículos recibidos del feed en ese ciclo.
             - duracion_ciclo_segundos: Cuánto tardó ese ciclo.
     """
+    if estado is None:
+        return {"ok": False, "ultimo_ciclo": None, "vehiculos": 0, "duracion_ciclo_segundos": None}
+
     limite_segundos = 3 * settings.polling_interval_seconds
-    ok = (
-        _ultimo_ciclo_ok is not None
-        and (datetime.now(timezone.utc) - _ultimo_ciclo_ok).total_seconds() <= limite_segundos
-    )
+    antiguedad = (datetime.now(timezone.utc) - estado.ultimo_ciclo).total_seconds()
     return {
-        "ok": ok,
-        "ultimo_ciclo": _ultimo_ciclo_ok,
-        "vehiculos": _vehiculos_ultimo_ciclo,
-        "duracion_ciclo_segundos": (
-            round(_duracion_ultimo_ciclo, 2) if _duracion_ultimo_ciclo is not None else None
-        ),
+        "ok": antiguedad <= limite_segundos,
+        "ultimo_ciclo": estado.ultimo_ciclo,
+        "vehiculos": estado.vehiculos,
+        "duracion_ciclo_segundos": round(estado.duracion_ciclo_segundos, 2),
     }
+
+
+async def estado_polling() -> dict:
+    """
+    Resume la salud del worker de polling para el endpoint /health.
+
+    Lee el último ciclo exitoso de la tabla estado_worker, así funciona
+    aunque el worker corra en otro proceso que la API. Si la base de datos
+    no responde, el worker se reporta como caído en lugar de lanzar error.
+
+    Returns:
+        El diccionario de _resumir_estado().
+    """
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            estado = await get_estado_worker(conn)
+    except Exception as e:
+        logger.warning("No se pudo leer el estado del worker: %s", e)
+        estado = None
+    return _resumir_estado(estado)
 
 
 async def iniciar_worker() -> None:
     """
     Inicia el worker de polling y el de frecuencias como tareas asincronas en segundo plano.
 
-    Esta función se llama desde el lifespan (en main) cuando
-    la aplicación arranca. La tarea se ejecuta en el event loop principal.
+    Esta función se llama desde app/worker_main.py al arrancar el proceso
+    del worker.
 
-    La tarea se almacena en la variable global _worker_task para poder
-    ser cancelada al apagar la aplicación.
+    Las tareas se guardan en variables globales para poder cancelarlas
+    al apagar.
     """
     global _worker_polling_task, _worker_frecuencias_task
     _worker_polling_task = asyncio.create_task(_loop_polling(), name="worker-polling")
@@ -330,9 +363,8 @@ async def detener_worker() -> None:
 
     Cancela la tarea asíncrona del worker y espera a que termine.
 
-    Esta función se llama desde el lifespan (en main) cuando
-    la aplicación se apaga, asegurando que no queden tareas en segundo
-    plano colgadas.
+    Esta función se llama desde app/worker_main.py al apagar el proceso
+    del worker, asegurando que no queden tareas colgadas.
     """
     global _worker_polling_task, _worker_frecuencias_task
     for task in (_worker_polling_task, _worker_frecuencias_task):

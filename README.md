@@ -34,6 +34,8 @@ app/
   db/                # Conexión a BD y DDL del esquema
   core/              # Configuración (variables de entorno)
   api/routes/        # Endpoints de prueba y salud del sistema.
+  main.py            # Proceso de la API
+  worker_main.py     # Proceso del worker (polling del feed y frecuencias)
 scripts/             # ETL de datos estáticos
 ```
 
@@ -181,7 +183,7 @@ responde o si el worker lleva más de 3 ciclos sin procesar el feed
 ## Instalación
 
 ```bash
-# 1. Levantar los contenedores (app + PostgreSQL/PostGIS)
+# 1. Levantar los contenedores (api + worker + PostgreSQL/PostGIS)
 docker compose up --build
 
 # 2. Verificar que esté saludable
@@ -192,8 +194,75 @@ docker compose cp ./file.zip api:/code/file.zip
 docker compose exec api python -m scripts.cargar_gtfs_estatico /code/file.zip
 ```
 
-El worker de polling arranca automáticamente con la app y comienza a
-detectar pasos de inmediato.
+El worker de polling corre en su propio contenedor (`worker`) y comienza
+a detectar pasos de inmediato. La API y el worker son procesos separados:
+reiniciar la API no interrumpe la detección. Debe haber una sola instancia
+del worker. Sus logs se ven con `docker compose logs -f worker`.
+
+## Despliegue en producción
+
+Pensado para un servidor (VPS) con Docker. `docker-compose.prod.yml`
+levanta tres contenedores: `api`, `worker` y `db`. En pruebas, cada uno usa
+unos 40 MB de RAM, así que basta con un servidor de 1 GB.
+
+```bash
+# 1. En el servidor: clonar y configurar
+git clone https://github.com/Tocny/monitor-metrobus-api.git
+cd monitor-metrobus-api
+cp .env.example .env   # credenciales de SONDA, contraseña de la BD y CORS_ORIGINS
+
+# 2. Construir y levantar
+docker compose -f docker-compose.prod.yml up -d --build
+
+# 3. Cargar el GTFS estático (la primera vez, y cuando el Metrobús lo actualice)
+docker compose -f docker-compose.prod.yml cp ./Metrobus_GTFS_ESTATICO.zip api:/tmp/gtfs.zip
+docker compose -f docker-compose.prod.yml exec api python -m scripts.cargar_gtfs_estatico /tmp/gtfs.zip
+
+# 4. Verificar: "status": "ok" y "environment": "production"
+curl http://127.0.0.1:8000/health
+```
+
+Tip: si agregas `COMPOSE_FILE=docker-compose.prod.yml` al `.env` del
+servidor, basta con escribir `docker compose ...` sin el `-f`.
+
+Qué cambia respecto a desarrollo:
+
+| | Desarrollo (`docker-compose.yml`) | Producción (`docker-compose.prod.yml`) |
+|---|---|---|
+| Código | Montado desde la carpeta, con recarga automática | El de la imagen construida |
+| `/docs` | Visible | Desactivado |
+| CORS | Cualquier origen | Solo `CORS_ORIGINS` |
+| API | Puerto 8000 abierto | Solo en `127.0.0.1` (detrás de un proxy) |
+| Base de datos | Puerto 5432 abierto | Sin publicar |
+| Logs de Docker | Sin límite | Rotación (5 archivos de 10 MB por contenedor) |
+
+### HTTPS y proxy
+
+La API solo escucha en `127.0.0.1:8000` del servidor. Para publicarla se
+pone delante un proxy con HTTPS. Con [Caddy](https://caddyserver.com/), que
+obtiene y renueva el certificado solo, el `Caddyfile` queda así:
+
+```
+api.tudominio.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+El proxy manda la IP real del usuario en `X-Forwarded-For` y la API la usa
+para el rate limit (100 peticiones por minuto por IP). Sin eso, todos los
+usuarios compartirían el límite como si fueran uno solo.
+
+### Operación
+
+- **Actualizar:** `git pull && docker compose -f docker-compose.prod.yml up -d --build`.
+  El esquema se crea y actualiza solo al arrancar (solo cambios aditivos).
+- **Logs:** `docker compose -f docker-compose.prod.yml logs -f worker` (o `api`).
+- **Worker:** una sola instancia. No escalarlo con `--scale`, porque cada
+  instancia procesa el feed completo.
+- **Monitoreo:** `/health` responde siempre 200. Un monitor externo debe
+  buscar `"status":"ok"` en el cuerpo de la respuesta, no solo el código HTTP.
+- **Respaldo de la BD:**
+  `docker compose -f docker-compose.prod.yml exec db pg_dump -U metrobus metrobus > respaldo.sql`
 
 ## Detección de pasos
 

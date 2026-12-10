@@ -135,8 +135,14 @@ async def init_models() -> None:
     """
     pool = await get_pool()
     async with pool.acquire() as conn:
-        for stmt in get_sentencias():
-            await conn.execute(stmt)
+        async with conn.transaction():
+            # La API y el worker son procesos distintos y arrancan a la vez.
+            # Sobre una BD vacía, ejecutar el DDL en paralelo choca aunque use
+            # IF NOT EXISTS (duplicate key en pg_extension). El lock hace que
+            # uno espere al otro; se libera solo al terminar la transacción.
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext('monitor_metrobus.init_models'))")
+            for stmt in get_sentencias():
+                await conn.execute(stmt)
 
 
 async def close_pool() -> None:

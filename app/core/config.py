@@ -19,6 +19,7 @@ Dependencias:
 """
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,6 +36,7 @@ class Settings(BaseSettings):
         model_config: Configuración de Pydantic para cargar el .env.
         app_name: Nombre de la aplicación.
         environment: Entorno de ejecución (development/production).
+        cors_origins: Orígenes autorizados para llamar a la API desde un navegador.
         debug: Modo debug.
         metrobus_api_login_url: Endpoint de validación de SONDA
         metrobus_api_usuario: Usuario para la API de SONDA.
@@ -63,8 +65,23 @@ class Settings(BaseSettings):
     app_name: str = "Monitor Metrobus API"
     """Nombre de la aplicación (usado en logs y respuestas de la API)."""
 
-    environment: str = Field(default="development")
-    """Entorno de ejecución: "development" o "production"."""
+    environment: Literal["development", "production"] = Field(default="production")
+    """
+    Entorno de ejecución: "development" o "production".
+
+    Por defecto es "production" para que un despliegue al que le falte la
+    variable no exponga /docs ni abra CORS a cualquier origen. En local se
+    pone ENVIRONMENT=development en el .env.
+    """
+
+    cors_origins: list[str] = Field(
+        default=["http://localhost:3000", "http://localhost:5173"],
+        description='Orígenes del frontend autorizados por CORS (CORS_ORIGINS en .env, como lista JSON: ["https://midominio.com"])',
+    )
+    """
+    Orígenes que pueden llamar a la API desde un navegador. En development
+    se acepta cualquier origen y esta lista no se usa.
+    """
 
     debug: bool = Field(default=True)
     """Modo debug: True para logs más detallados, False para logs resumidos."""

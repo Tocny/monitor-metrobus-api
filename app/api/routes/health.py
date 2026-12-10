@@ -73,7 +73,7 @@ async def health_check():
     """
     settings = get_settings()
     db_ok = await check_db_connection()
-    worker = estado_polling()
+    worker = await estado_polling()
 
     return {
         "status": "ok" if db_ok and worker["ok"] else "degraded",

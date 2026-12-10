@@ -25,6 +25,7 @@ Dependencias:
     - app.services.worker._detectar_paso.
 """
 
+import asyncio
 import time
 
 import pytest
@@ -272,3 +273,27 @@ async def test_elige_la_estacion_mas_cercana_dentro_del_radio(
     paso: PasoRegistrado = mock_insertar.call_args[0][1]
     assert paso.estacion_id == "est001"
     assert vehiculo_en_insurgentes.estacion_actual_id == "est001"
+
+async def test_el_bucle_sigue_si_un_ciclo_falla(mocker):
+    """
+    Escenario: un ciclo revienta fuera del manejo por vehículo (p. ej.
+    Postgres se reinicia y pool.acquire() falla).
+
+    Comportamiento esperado:
+        - El error se registra y el bucle hace el siguiente ciclo, en vez de
+          terminar la tarea y dejar al worker detenido en silencio.
+    """
+    from app.services import worker
+
+    mocker.patch("app.services.worker.get_pool", new_callable=AsyncMock)
+    mocker.patch("app.services.worker.asyncio.sleep", new_callable=AsyncMock)
+    # El tercer "ciclo" cancela la tarea para salir del bucle infinito.
+    ciclo = mocker.patch(
+        "app.services.worker._ciclo_polling",
+        side_effect=[ConnectionRefusedError("bd caída"), None, asyncio.CancelledError()],
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await worker._loop_polling()
+
+    assert ciclo.call_count == 3
