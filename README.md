@@ -164,6 +164,14 @@ GET /mapa/estaciones
 ```
 FeatureCollection de puntos (estaciones del sistema)
 
+Propiedades de cada estación:
+
+| Campo | Qué es |
+|---|---|
+| `stop_id` | Identificador de la estación |
+| `nombre` | Nombre tal como viene en el GTFS |
+| `route_ids` | Rutas que paran en ella según el GTFS (cada `route_id` una vez, ordenados; `[]` si ninguna). Con `/mapa/rutas` sirven para filtrar o colorear las estaciones por línea sin pedir el estado de cada una |
+
 ```
 GET /mapa/vehiculos    
 ```
@@ -202,7 +210,7 @@ Medido con el GTFS real y 835 vehículos simulados:
 
 | Endpoint | Sin comprimir | Con gzip | Si el navegador ya lo tiene |
 |---|---|---|---|
-| `/mapa/estaciones` | 54 KB | 8.6 KB | 304, 0 KB |
+| `/mapa/estaciones` | 77 KB | 10.8 KB | 304, 0 KB |
 | `/mapa/vehiculos` | ~163 KB | ~19 KB | (no aplica) |
 | `/mapa/rutas` | 593 KB | 120 KB | 304, 0 KB |
 

@@ -115,6 +115,10 @@ async def mapa_estaciones(request: Request, conn: asyncpg.Connection = Depends(g
     propiedades. Los puntos se pueden dibujar en el mapa. Se sirve
     desde memoria con ETag (ver _respuesta_cacheada).
 
+    route_ids son las rutas que paran en la estación según el GTFS; con
+    ellas y /mapa/rutas el frontend puede filtrar o colorear las
+    estaciones por línea sin pedir el estado de cada una.
+
     Args:
         request: Petición HTTP (para leer If-None-Match).
         conn: Conexión a la base de datos.
@@ -133,7 +137,8 @@ async def mapa_estaciones(request: Request, conn: asyncpg.Connection = Depends(g
                     },
                     "properties": {
                         "stop_id": "fa077f",
-                        "nombre": "Potrero"
+                        "nombre": "Potrero",
+                        "route_ids": ["19492", "19494", "19499", "19997", "20295"]
                     }
                 },
                 ...
@@ -152,6 +157,7 @@ async def mapa_estaciones(request: Request, conn: asyncpg.Connection = Depends(g
                 "properties": {
                     "stop_id": e.stop_id,
                     "nombre": e.nombre,
+                    "route_ids": e.route_ids,
                 },
             }
             for e in estaciones

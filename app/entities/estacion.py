@@ -51,6 +51,20 @@ class Estacion(BaseModel):
     lon: float
 
 
+class EstacionEnMapa(Estacion):
+    """
+    Estación con las rutas que pasan por ella, para /mapa/estaciones.
+
+    Con route_ids el frontend puede filtrar o colorear las estaciones por
+    línea cruzándolas con /mapa/rutas, sin pedir el estado de cada una.
+
+    Attributes:
+        route_ids: route_id de las rutas que paran en la estación según el
+            GTFS, ordenados. Lista vacía si ninguna ruta para ahí.
+    """
+    route_ids: list[str]
+
+
 
 # Entidades para el endpoint /estaciones/{stop_id}/estado 
 

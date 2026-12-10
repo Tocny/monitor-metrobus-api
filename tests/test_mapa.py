@@ -8,6 +8,7 @@ Se verifica que:
       se responde 304 sin cuerpo.
     - Se sirven desde memoria hasta que vence TTL_CACHE_SEGUNDOS; al
       vencer reflejan los cambios de la BD, con otro ETag.
+    - Cada estación trae las rutas que paran en ella (route_ids).
     - Los vehículos no se cachean.
     - Cada vehículo trae la hora de su posición (reportado_en) en UTC.
 """
@@ -52,6 +53,32 @@ async def test_coordenadas_redondeadas_a_7_decimales(client, conn):
     assert estaciones[0]["geometry"]["coordinates"] == [LON_7, LAT_7]
     assert vehiculos[0]["geometry"]["coordinates"] == [LON_7, LAT_7]
     assert rutas[0]["geometry"]["coordinates"] == [[LON_7, LAT_7], [LON_7, LAT_7]]
+
+
+async def test_estaciones_traen_sus_rutas(client, conn, datos_base):
+    """route_ids: cada ruta una vez y ordenadas; lista vacía si no para ninguna."""
+    await conn.execute(
+        """
+        INSERT INTO estaciones (stop_id, nombre, lat, lon, ubicacion)
+        VALUES ('est004', 'Sin rutas', 19.40, -99.15, ST_SetSRID(ST_MakePoint(-99.15, 19.40), 4326)::geography)
+        """
+    )
+    # est003 se inserta con r002 antes que r001, y r001 pasa por ella en
+    # los dos sentidos: debe salir una sola vez y en orden.
+    await conn.executemany(
+        "INSERT INTO ruta_estaciones (route_id, stop_id, sentido, orden) VALUES ($1, $2, $3, $4)",
+        [("r002", "est003", "IDA", 3), ("r001", "est003", "IDA", 3), ("r001", "est003", "REGRESO", 4)],
+    )
+
+    estaciones = (await client.get("/mapa/estaciones")).json()["features"]
+    rutas = {f["properties"]["stop_id"]: f["properties"]["route_ids"] for f in estaciones}
+
+    assert rutas == {
+        "est001": ["r001", "r002"],
+        "est002": ["r001", "r002"],
+        "est003": ["r001", "r002"],
+        "est004": [],
+    }
 
 
 async def test_estaciones_y_rutas_llevan_etag(client, datos_base):
