@@ -295,8 +295,11 @@ api.tudominio.com {
 ```
 
 El proxy manda la IP real del usuario en `X-Forwarded-For` y la API la usa
-para el rate limit (100 peticiones por minuto por IP). Sin eso, todos los
-usuarios compartirían el límite como si fueran uno solo.
+para el rate limit: 100 peticiones por minuto por IP en cada URL (cada
+`/estaciones/{stop_id}/estado` cuenta aparte; los parámetros de query no).
+Al pasarse, la API responde `429` con `{"error": "Rate limit exceeded: 100
+per 1 minute"}`. Sin la IP real, todos los usuarios compartirían el límite
+como si fueran uno solo.
 
 El `Caddyfile` no necesita `encode`: la API ya comprime sus respuestas.
 
